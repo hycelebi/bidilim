@@ -1,0 +1,13 @@
+# BiDilim — Netlify ayarları
+[build]
+  # Statik site: derleme gerekmez. Paneldeki eski "hugo" ayarını geçersiz kılar.
+  command = "echo BiDilim statik site - derleme gerekmiyor"
+  publish = "."
+  functions = "netlify/functions"
+
+[dev]
+  framework = "#static"
+
+[functions]
+  node_bundler = "esbuild"
+  included_files = ["ai-config.json"]
