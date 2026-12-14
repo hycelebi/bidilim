@@ -1,7 +1,11 @@
-// BiDilim yapay zeka sunucu fonksiyonu — Netlify AI Gateway üzerinden Claude.
+// BiDilim yapay zeka sunucu fonksiyonu.
 //
-// Netlify bu fonksiyona ANTHROPIC_API_KEY ve ANTHROPIC_BASE_URL değişkenlerini otomatik verir
-// (AI Gateway). Anahtar hiçbir zaman tarayıcıya gitmez.
+// Hangi model kullanılır?
+//   1) Netlify'da NVIDIA_API_KEY ortam değişkeni tanımlıysa: NVIDIA'nın ücretsiz uç noktasındaki
+//      Inkling 2 Mini (thinkingmachines/inkling-2-mini; OpenAI uyumlu /v1/chat/completions).
+//   2) Tanımlı değilse: Netlify AI Gateway üzerinden Claude (ANTHROPIC_API_KEY ve
+//      ANTHROPIC_BASE_URL değişkenlerini Netlify otomatik verir).
+// Anahtarlar yalnızca Netlify ortam değişkenlerindedir; koda yazılmaz, tarayıcıya hiç gitmez.
 //
 // Güvenlik: Bu uç nokta herkese açıktır. Kötüye kullanımı sınırlamak için:
 //   - Model, sistem talimatı, şema, effort ve max_tokens sunucuda sabittir (ai-config.json);
@@ -84,6 +88,9 @@ export default async (req, context) => {
   const checked = sanitizeContent(body.content, kindCfg);
   if (checked.error) return json(400, { error: checked.error });
 
+  const nvidiaKey = env("NVIDIA_API_KEY");
+  if (nvidiaKey) return callNvidia(nvidiaKey, body.kind, kindCfg, checked.content);
+
   const apiKey = env("ANTHROPIC_API_KEY");
   const baseUrl = (env("ANTHROPIC_BASE_URL") || "https://api.anthropic.com").replace(/\/+$/, "");
   if (!apiKey) return json(503, { error: "Sunucu yapay zekası bu sitede etkin değil (AI Gateway kapalı)." });
@@ -128,6 +135,77 @@ export default async (req, context) => {
     return json(502, { error: "Yapay zeka yanıtı okunamadı. Tekrar deneyin." });
   }
 };
+
+// ---------- NVIDIA (Inkling 2 Mini) ----------
+
+// Claude biçimindeki içeriği OpenAI uyumlu biçime çevirir.
+export function toOpenAIContent(content) {
+  return content.map(b => b.type === "image"
+    ? { type: "image_url", image_url: { url: "data:image/jpeg;base64," + b.source.data } }
+    : { type: "text", text: b.text });
+}
+
+// Model yanıtından JSON'u çıkarır (olası <think> bölümü veya ```json çiti temizlenir).
+export function extractJson(text) {
+  let t = String(text || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(t);
+  if (fence) t = fence[1].trim();
+  try { return JSON.parse(t); } catch {}
+  const a = t.indexOf("{"), b = t.lastIndexOf("}");
+  if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1));
+  throw new Error("JSON yok");
+}
+
+// Bazı yanıtlarda satır sonu metnin içine "\\n" olarak (ters eğik çizgi + n) yazılıyor; gerçek satır sonuna çevir.
+export function fixEscapes(v) {
+  if (typeof v === "string") return v.replace(/\\r\\n|\\n/g, "\n").replace(/\\t/g, " ").replace(/\\"/g, '"');
+  if (Array.isArray(v)) return v.map(fixEscapes);
+  if (v && typeof v === "object") { const o = {}; for (const k of Object.keys(v)) o[k] = fixEscapes(v[k]); return o; }
+  return v;
+}
+
+async function callNvidia(apiKey, kind, kindCfg, content) {
+  let res;
+  try {
+    res = await fetch(cfg.nvidia.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + apiKey },
+      body: JSON.stringify({
+        model: cfg.nvidia.model,
+        max_tokens: kindCfg.max_tokens,
+        stream: false,
+        // Inkling için ayrı (daha düşük) düşünme seviyesi: daha hızlı yanıt.
+        reasoning_effort: cfg.nvidia.effort?.[kind] || kindCfg.effort,
+        response_format: { type: "json_schema", json_schema: { name: "bidilim_" + kind, strict: true, schema: kindCfg.schema } },
+        messages: [
+          { role: "system", content: cfg.system },
+          { role: "user", content: toOpenAIContent(content) }
+        ]
+      })
+    });
+  } catch (err) {
+    console.error("NVIDIA isteği gönderilemedi:", err?.message);
+    return json(502, { error: "Yapay zeka hizmetine ulaşılamadı. Biraz sonra tekrar deneyin." });
+  }
+
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    console.error("NVIDIA hata yanıtı:", res.status, JSON.stringify(data)?.slice(0, 300));
+    if (res.status === 429) return json(429, { error: "Yapay zeka kullanım sınırına ulaşıldı. Biraz sonra tekrar deneyin." });
+    if (res.status === 401 || res.status === 403) return json(503, { error: "Sunucunun NVIDIA anahtarı geçersiz veya süresi dolmuş." });
+    if (res.status === 422) return json(422, { error: "Görsel veya metin, yapay zeka hizmetinin içerik denetiminden geçemedi." });
+    return json(502, { error: "Yapay zeka hizmeti hata verdi (" + res.status + "). Lütfen tekrar deneyin." });
+  }
+
+  const choice = data?.choices?.[0];
+  if (choice?.finish_reason === "length") return json(502, { error: "Yanıt yarıda kesildi. Tekrar deneyin." });
+  try {
+    return json(200, { data: fixEscapes(extractJson(choice?.message?.content)) });
+  } catch {
+    console.error("NVIDIA yanıtı JSON değil:", String(choice?.message?.content).slice(0, 300));
+    return json(502, { error: "Yapay zeka yanıtı okunamadı. Tekrar deneyin." });
+  }
+}
 
 export const config = {
   path: "/api/ai",

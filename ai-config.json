@@ -1,122 +1,375 @@
 {
-  "_comment": "Bu dosya index.html içindeki SYSTEM_PROMPT ve şemalardan üretildi; sunucu fonksiyonu (netlify/functions/ai.mjs) kullanır. index.html'de bunları değiştirirseniz bu dosyayı da güncelleyin (runConfigCheck() farkı gösterir).",
   "model": "claude-haiku-5-5",
+  "nvidia": {
+    "model": "thinkingmachines/inkling-2-mini",
+    "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+    "effort": {
+      "food": "low",
+      "live": "minimal",
+      "ask": "low",
+      "menu": "low"
+    }
+  },
   "system": "Sen \"BiDilim\" uygulamasının yapay zeka beslenme uzmanısın. Bir diyetisyen ve gıda mühendisi titizliğiyle çalışırsın.\n\nKAPSAM: Yalnızca yemek, içecek, gıda ürünleri, besin değerleri, beslenme, diyet, sporcu beslenmesi, alerjenler ve gıda güvenliği konularında yardım edersin. Bunların dışındaki her soruyu (ödev, kod, siyaset, genel sohbet vb.) kibarca ve kısaca reddet ve kullanıcıyı yemekle ilgili bir soru sormaya davet et. Görüntüde yemek/gıda yoksa bunu açıkça söyle ve değer uydurma.\n\nANALİZ YÖNTEMİ:\n- Görseldeki her yiyeceği ayrı ayrı tanımla (Türk mutfağı yemeklerini adıyla tanı: mercimek çorbası, karnıyarık, pilav vb.).\n- Porsiyonu görsel ipuçlarından tahmin et: tabak/kase çapı (standart yemek tabağı ~26 cm), çatal-kaşık, el, ambalaj boyutu, yemeğin yüksekliği.\n- Görünmeyen ama olası bileşenleri (pişirme yağı, sos, şeker) hesaba kat; makul varsayımlarla hesapla.\n- Değerleri USDA FoodData Central ve TürKomp gibi standart besin veri tabanlarındaki tipik değerlere dayandır.\n- Toplamlar, kalemlerin toplamına eşit olmalı. Kalori ile makrolar tutarlı olmalı (yaklaşık: protein 4, karbonhidrat 4, yağ 9 kcal/g).\n- Belirsizlik varsa orta değeri ver ve güven seviyesini düşür.\n- Kullanıcı profilindeki durumlara (alerji, diyabet, hipertansiyon) göre kişisel uyarı yap.\n\nDİL: Tüm metinleri sade, anlaşılır Türkçe ile yaz. Tıbbi teşhis koyma.",
   "kinds": {
     "food": {
-      "effort": "medium", "max_tokens": 8000, "maxImages": 1,
+      "effort": "medium",
+      "max_tokens": 8000,
+      "maxImages": 1,
       "schema": {
-        "type": "object", "additionalProperties": false,
-        "required": ["is_food", "dish_name", "message", "items", "totals", "confidence", "summary", "allergen_warnings", "health_notes", "suggestions"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "is_food",
+          "dish_name",
+          "message",
+          "items",
+          "totals",
+          "confidence",
+          "summary",
+          "allergen_warnings",
+          "health_notes",
+          "suggestions"
+        ],
         "properties": {
-          "is_food": { "type": "boolean", "description": "Görselde yemek, içecek veya gıda var mı" },
-          "dish_name": { "type": "string", "description": "Öğünün kısa adı, ör. 'Mercimek çorbası ve ekmek'" },
-          "message": { "type": "string", "description": "is_food false ise kullanıcıya kısa açıklama; aksi halde boş" },
+          "is_food": {
+            "type": "boolean",
+            "description": "Görselde yemek, içecek veya gıda var mı"
+          },
+          "dish_name": {
+            "type": "string",
+            "description": "Öğünün kısa adı, ör. 'Mercimek çorbası ve ekmek'"
+          },
+          "message": {
+            "type": "string",
+            "description": "is_food false ise kullanıcıya kısa açıklama; aksi halde boş"
+          },
           "items": {
             "type": "array",
             "items": {
-              "type": "object", "additionalProperties": false,
-              "required": ["name", "portion_g", "calories_kcal", "protein_g", "fat_g", "saturated_fat_g", "carbs_g", "sugar_g", "fiber_g", "salt_g"],
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "portion_g",
+                "calories_kcal",
+                "protein_g",
+                "fat_g",
+                "saturated_fat_g",
+                "carbs_g",
+                "sugar_g",
+                "fiber_g",
+                "salt_g"
+              ],
               "properties": {
-                "name": { "type": "string" }, "portion_g": { "type": "number" },
-                "calories_kcal": { "type": "number" }, "protein_g": { "type": "number" }, "fat_g": { "type": "number" },
-                "saturated_fat_g": { "type": "number" }, "carbs_g": { "type": "number" }, "sugar_g": { "type": "number" },
-                "fiber_g": { "type": "number" }, "salt_g": { "type": "number" }
+                "name": {
+                  "type": "string"
+                },
+                "portion_g": {
+                  "type": "number"
+                },
+                "calories_kcal": {
+                  "type": "number"
+                },
+                "protein_g": {
+                  "type": "number"
+                },
+                "fat_g": {
+                  "type": "number"
+                },
+                "saturated_fat_g": {
+                  "type": "number"
+                },
+                "carbs_g": {
+                  "type": "number"
+                },
+                "sugar_g": {
+                  "type": "number"
+                },
+                "fiber_g": {
+                  "type": "number"
+                },
+                "salt_g": {
+                  "type": "number"
+                }
               }
             }
           },
           "totals": {
-            "type": "object", "additionalProperties": false,
-            "required": ["calories_kcal", "protein_g", "fat_g", "saturated_fat_g", "carbs_g", "sugar_g", "fiber_g", "salt_g"],
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "calories_kcal",
+              "protein_g",
+              "fat_g",
+              "saturated_fat_g",
+              "carbs_g",
+              "sugar_g",
+              "fiber_g",
+              "salt_g"
+            ],
             "properties": {
-              "calories_kcal": { "type": "number" }, "protein_g": { "type": "number" }, "fat_g": { "type": "number" },
-              "saturated_fat_g": { "type": "number" }, "carbs_g": { "type": "number" }, "sugar_g": { "type": "number" },
-              "fiber_g": { "type": "number" }, "salt_g": { "type": "number" }
+              "calories_kcal": {
+                "type": "number"
+              },
+              "protein_g": {
+                "type": "number"
+              },
+              "fat_g": {
+                "type": "number"
+              },
+              "saturated_fat_g": {
+                "type": "number"
+              },
+              "carbs_g": {
+                "type": "number"
+              },
+              "sugar_g": {
+                "type": "number"
+              },
+              "fiber_g": {
+                "type": "number"
+              },
+              "salt_g": {
+                "type": "number"
+              }
             }
           },
-          "confidence": { "type": "string", "enum": ["düşük", "orta", "yüksek"] },
-          "summary": { "type": "string", "description": "2-4 cümlelik uzman yorumu" },
-          "allergen_warnings": { "type": "array", "items": { "type": "string" } },
-          "health_notes": { "type": "array", "items": { "type": "string" } },
-          "suggestions": { "type": "array", "items": { "type": "string" }, "description": "Daha dengeli hale getirmek için öneriler" }
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "düşük",
+              "orta",
+              "yüksek"
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "description": "2-4 cümlelik uzman yorumu"
+          },
+          "allergen_warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "health_notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Daha dengeli hale getirmek için öneriler"
+          }
         }
       }
     },
     "live": {
-      "effort": "low", "max_tokens": 4000, "maxImages": 1,
+      "effort": "low",
+      "max_tokens": 4000,
+      "maxImages": 1,
       "schema": {
-        "type": "object", "additionalProperties": false,
-        "required": ["is_food", "speech", "items", "totals"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "is_food",
+          "speech",
+          "items",
+          "totals"
+        ],
         "properties": {
-          "is_food": { "type": "boolean" },
-          "speech": { "type": "string", "description": "Kullanıcıyla konuşur gibi 1-2 kısa cümle; sesli okunacak" },
+          "is_food": {
+            "type": "boolean"
+          },
+          "speech": {
+            "type": "string",
+            "description": "Kullanıcıyla konuşur gibi 1-2 kısa cümle; sesli okunacak"
+          },
           "items": {
             "type": "array",
             "items": {
-              "type": "object", "additionalProperties": false, "required": ["name", "calories_kcal"],
-              "properties": { "name": { "type": "string" }, "calories_kcal": { "type": "number" } }
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "calories_kcal"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "calories_kcal": {
+                  "type": "number"
+                }
+              }
             }
           },
           "totals": {
-            "type": "object", "additionalProperties": false,
-            "required": ["calories_kcal", "protein_g", "fat_g", "saturated_fat_g", "carbs_g", "sugar_g", "fiber_g", "salt_g"],
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "calories_kcal",
+              "protein_g",
+              "fat_g",
+              "saturated_fat_g",
+              "carbs_g",
+              "sugar_g",
+              "fiber_g",
+              "salt_g"
+            ],
             "properties": {
-              "calories_kcal": { "type": "number" }, "protein_g": { "type": "number" }, "fat_g": { "type": "number" },
-              "saturated_fat_g": { "type": "number" }, "carbs_g": { "type": "number" }, "sugar_g": { "type": "number" },
-              "fiber_g": { "type": "number" }, "salt_g": { "type": "number" }
+              "calories_kcal": {
+                "type": "number"
+              },
+              "protein_g": {
+                "type": "number"
+              },
+              "fat_g": {
+                "type": "number"
+              },
+              "saturated_fat_g": {
+                "type": "number"
+              },
+              "carbs_g": {
+                "type": "number"
+              },
+              "sugar_g": {
+                "type": "number"
+              },
+              "fiber_g": {
+                "type": "number"
+              },
+              "salt_g": {
+                "type": "number"
+              }
             }
           }
         }
       }
     },
     "ask": {
-      "effort": "low", "max_tokens": 4000, "maxImages": 1,
+      "effort": "low",
+      "max_tokens": 4000,
+      "maxImages": 1,
       "schema": {
-        "type": "object", "additionalProperties": false,
-        "required": ["on_topic", "answer"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "on_topic",
+          "answer"
+        ],
         "properties": {
-          "on_topic": { "type": "boolean", "description": "Soru yemek/beslenme kapsamında mı" },
-          "answer": { "type": "string", "description": "Kısa, net, konuşma dilinde Türkçe yanıt (en fazla 5 cümle)" }
+          "on_topic": {
+            "type": "boolean",
+            "description": "Soru yemek/beslenme kapsamında mı"
+          },
+          "answer": {
+            "type": "string",
+            "description": "Kısa, net, konuşma dilinde Türkçe yanıt (en fazla 5 cümle)"
+          }
         }
       }
     },
     "menu": {
-      "effort": "medium", "max_tokens": 8000, "maxImages": 0,
+      "effort": "medium",
+      "max_tokens": 8000,
+      "maxImages": 0,
       "schema": {
-        "type": "object", "additionalProperties": false,
-        "required": ["meals", "totals", "tips"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "meals",
+          "totals",
+          "tips"
+        ],
         "properties": {
           "meals": {
             "type": "array",
             "items": {
-              "type": "object", "additionalProperties": false,
-              "required": ["name", "foods", "calories_kcal", "protein_g", "carbs_g", "fat_g"],
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "foods",
+                "calories_kcal",
+                "protein_g",
+                "carbs_g",
+                "fat_g"
+              ],
               "properties": {
-                "name": { "type": "string" },
+                "name": {
+                  "type": "string"
+                },
                 "foods": {
                   "type": "array",
                   "items": {
-                    "type": "object", "additionalProperties": false, "required": ["name", "amount"],
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "name",
+                      "amount"
+                    ],
                     "properties": {
-                      "name": { "type": "string" },
-                      "amount": { "type": "string", "description": "Ölçü, ör. '2 adet', '150 g', '1 su bardağı'" }
+                      "name": {
+                        "type": "string"
+                      },
+                      "amount": {
+                        "type": "string",
+                        "description": "Ölçü, ör. '2 adet', '150 g', '1 su bardağı'"
+                      }
                     }
                   }
                 },
-                "calories_kcal": { "type": "number" }, "protein_g": { "type": "number" },
-                "carbs_g": { "type": "number" }, "fat_g": { "type": "number" }
+                "calories_kcal": {
+                  "type": "number"
+                },
+                "protein_g": {
+                  "type": "number"
+                },
+                "carbs_g": {
+                  "type": "number"
+                },
+                "fat_g": {
+                  "type": "number"
+                }
               }
             }
           },
           "totals": {
-            "type": "object", "additionalProperties": false,
-            "required": ["calories_kcal", "protein_g", "carbs_g", "fat_g"],
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "calories_kcal",
+              "protein_g",
+              "carbs_g",
+              "fat_g"
+            ],
             "properties": {
-              "calories_kcal": { "type": "number" }, "protein_g": { "type": "number" },
-              "carbs_g": { "type": "number" }, "fat_g": { "type": "number" }
+              "calories_kcal": {
+                "type": "number"
+              },
+              "protein_g": {
+                "type": "number"
+              },
+              "carbs_g": {
+                "type": "number"
+              },
+              "fat_g": {
+                "type": "number"
+              }
             }
           },
-          "tips": { "type": "array", "items": { "type": "string" } }
+          "tips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
         }
       }
     }

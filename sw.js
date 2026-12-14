@@ -1,6 +1,6 @@
 // BiDilim service worker: uygulama dosyalarını önbelleğe alır, internet yokken de açılmasını sağlar.
 // Uygulamayı güncellediğinizde CACHE adındaki sürüm numarasını artırın (v1 → v2).
-const CACHE = "bidilim-v4";
+const CACHE = "bidilim-v6";
 const ASSETS = [
   "./",
   "./index.html",

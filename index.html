@@ -480,6 +480,7 @@
   @keyframes scan { from { top: -30%; } to { top: 100%; } }
   .bubble { border-radius: 14px 14px 14px 4px; animation: bubbleIn .4s var(--ease) both; }
   .bubble.user { border-radius: 14px 14px 4px 14px; }
+  .bubble { white-space: pre-line; }
   @keyframes bubbleIn { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
 </style>
 </head>
@@ -818,8 +819,8 @@
     </section>
     <section class="card">
       <h2>Yapay Zeka Ayarları</h2>
-      <p style="margin-top:0;font-size:.92rem">Fotoğraf, canlı kamera ve menü özellikleri Anthropic'in Claude yapay zekasını kullanır.
-        <strong>Anahtar girmeniz gerekmez:</strong> site sunucusu Claude Haiku 5.5 ile çalışır.
+      <p style="margin-top:0;font-size:.92rem">Fotoğraf, canlı kamera ve menü özellikleri yapay zeka kullanır.
+        <strong>Anahtar girmeniz gerekmez:</strong> site sunucusu Inkling 2 Mini modeliyle (NVIDIA) çalışır.
         Daha ayrıntılı analiz için kendi Anthropic API anahtarınızı girerseniz Claude Opus 5.5 kullanılır (console.anthropic.com).</p>
       <div class="field">
         <label for="apiKey">Anthropic API Anahtarı (isteğe bağlı)</label>
@@ -1208,7 +1209,7 @@ function translateApiError(err, Anthropic) {
 
 /*
   Sunucu modu (anahtar girilmemişse): istek, sitenin kendi Netlify fonksiyonuna (/api/ai) gider.
-  Fonksiyon, Netlify AI Gateway üzerinden Claude Haiku 5.5'i kullanır; sistem talimatı ve şemalar
+  Fonksiyon, NVIDIA_API_KEY tanımlıysa Inkling 2 Mini'yi (NVIDIA), değilse Netlify AI Gateway üzerinden Claude Haiku 5.5'i kullanır; sistem talimatı ve şemalar
   sunucudaki ai-config.json'dan gelir. Tarayıcı yalnızca işin türünü (kind) ve içeriği gönderir.
 */
 const SERVER_AI_URL = "/api/ai";
@@ -1244,7 +1245,7 @@ async function callServer(kind, content) {
 
 /*
   Claude'a tek istek gönderir ve şemaya uygun JSON döndürür.
-  Anahtar varsa doğrudan (Claude Opus 5.5), yoksa site sunucusu üzerinden (Claude Haiku 5.5).
+  Anahtar varsa doğrudan (Claude Opus 5.5), yoksa site sunucusu üzerinden (Inkling 2 Mini).
   Test için: window.BG_MOCK = async (kind, request) => ({...}) tanımlanırsa gerçek API çağrılmaz.
 */
 async function callClaude(kind, { system, content, schema, effort }) {
@@ -2200,7 +2201,7 @@ function updateKeyStatus() {
   const has = !!getApiKey();
   $("keyStatus").textContent = has
     ? "Kendi anahtarınız kullanılıyor (Claude Opus 5.5)."
-    : "Anahtar girilmedi; site sunucusu kullanılıyor (Claude Haiku 5.5).";
+    : "Anahtar girilmedi; site sunucusu kullanılıyor (Inkling 2 Mini).";
   $("keyStatusMenu").textContent = has
     ? "Yapay zeka: kendi anahtarınız."
     : (serverModeAvailable() ? "Yapay zeka: BiDilim sunucusu." : "Yapay zeka için siteyi internetten açın veya anahtar girin.");

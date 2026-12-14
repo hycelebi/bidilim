@@ -17,12 +17,12 @@ Yapay zeka destekli yemek analizi ve gıda güvenliği uygulaması (TÜBİTAK pr
 | Dosya | Görevi |
 |---|---|
 | `index.html` | Uygulamanın tamamı (HTML, CSS, JavaScript) |
-| `netlify/functions/ai.mjs` | Sunucu fonksiyonu: Netlify AI Gateway üzerinden Claude Haiku 5.5 |
+| `netlify/functions/ai.mjs` | Sunucu fonksiyonu: NVIDIA Inkling 2 Mini (yedek: Netlify AI Gateway üzerinden Claude Haiku 5.5) |
 | `ai-config.json` | Yapay zekanın talimatı ve yanıt şablonları |
 | `manifest.webmanifest`, `sw.js`, `icons/` | Uygulama olarak yükleme ve çevrimdışı çalışma |
 | `netlify.toml`, `_headers` | Netlify ayarları |
 
-Kodda API anahtarı yoktur. Netlify'da yapay zeka, AI Gateway'in sunucu tarafında verdiği anahtarla çalışır.
+Kodda API anahtarı yoktur. Netlify'da yapay zeka, Netlify ortam değişkeni `NVIDIA_API_KEY` ile NVIDIA'nın Inkling 2 Mini modeliyle çalışır; bu değişken yoksa AI Gateway'in verdiği anahtarla Claude'a döner.
 İsteyen kullanıcı Ayarlar'dan kendi Anthropic anahtarını girebilir; bu anahtar yalnızca kendi tarayıcısında saklanır.
 
 Testler: tarayıcı konsolunda `runTests()`. Yayınlama adımları: [YAYINLAMA.md](YAYINLAMA.md).
