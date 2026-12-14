@@ -379,6 +379,108 @@
   @media (min-width: 1400px) {
     .header-inner, main { max-width: 1320px; }
   }
+
+  /* =========================================================
+     SUNUM EFEKTLERİ — açık ve koyu temaya uyumlu.
+     Ayarlar > Animasyonlar kapalıysa (html.no-anim) veya sistem
+     "hareketi azalt" diyorsa yukarıdaki kurallar bunları kapatır.
+     ========================================================= */
+  :root {
+    --ease: cubic-bezier(.2, .8, .2, 1);
+    --grad-text: linear-gradient(135deg, #2563eb, #7c3aed 60%, #db2777);
+    accent-color: var(--accent);
+  }
+  :root[data-theme="dark"] { --grad-text: linear-gradient(135deg, #7aa7ff, #b794ff 60%, #ff8fc4); }
+
+  /* Marka adı renk geçişli */
+  .brand-name { background: var(--grad-text); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: 800; }
+  .brand img { transition: transform .4s var(--ease); }
+  .brand:hover img { transform: rotate(-8deg) scale(1.06); }
+
+  /* Üst menüde seçili sayfanın altında kayan çizgi */
+  .top-nav a { position: relative; }
+  .top-nav a.active::after {
+    content: ""; position: absolute; left: 14px; right: 14px; bottom: 3px; height: 2px; border-radius: 2px;
+    background: var(--grad-text); animation: navLine .35s var(--ease) both;
+  }
+  @keyframes navLine { from { transform: scaleX(0); } }
+
+  /* Karşılama alanı: proje rozeti ve özellik etiketleri */
+  .hero-badge {
+    display: inline-flex; align-items: center; gap: 6px; font-size: .74rem; font-weight: 700; letter-spacing: .04em;
+    text-transform: uppercase; background: rgba(255, 255, 255, .18); border: 1px solid rgba(255, 255, 255, .3);
+    padding: 4px 10px; border-radius: 999px; margin-bottom: 10px;
+  }
+  .hero-badge .dot { width: 7px; height: 7px; border-radius: 50%; background: #bbf7d0; animation: pulseDot 2s infinite; }
+  @keyframes pulseDot { 0% { box-shadow: 0 0 0 0 rgba(187, 247, 208, .8); } 100% { box-shadow: 0 0 0 10px rgba(187, 247, 208, 0); } }
+  .hero-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .hero-chips span {
+    background: rgba(255, 255, 255, .16); border: 1px solid rgba(255, 255, 255, .28); border-radius: 999px;
+    padding: 5px 12px; font-size: .82rem; font-weight: 600;
+  }
+
+  /* Profil seçimleri: tıklanabilir hap düğmeler */
+  .profile-list label {
+    border: 1px solid var(--border); background: var(--card); border-radius: 999px; padding: 8px 14px;
+    transition: background-color .25s, border-color .25s, color .25s, transform .15s, box-shadow .25s; user-select: none;
+  }
+  .profile-list label:hover { border-color: var(--accent-border); }
+  .profile-list label:active { transform: scale(.97); }
+  .profile-list label:has(input:checked) {
+    background: var(--accent-bg); border-color: var(--accent); color: var(--accent-text); font-weight: 600;
+    box-shadow: 0 0 0 3px var(--focus);
+  }
+  .field input:focus, .field textarea:focus, .field select:focus { outline: none; box-shadow: 0 0 0 4px var(--focus); transition: box-shadow .2s, border-color .2s; }
+
+  /* Ekrana girerken kartlar sırayla belirir (karşılama ve kutucukların kendi animasyonu var) */
+  .view-enter .card { animation: riseIn .55s var(--ease) both; animation-delay: calc(var(--i, 0) * 70ms); }
+  @keyframes riseIn { from { opacity: 0; transform: translateY(18px) scale(.985); } to { opacity: 1; transform: none; } }
+
+  /* Sonuç kartı açılarak belirir, içindekiler sırayla gelir */
+  .reveal, .view-enter .card.reveal { animation: popIn .5s var(--ease) both; animation-delay: 0ms; }
+  @keyframes popIn { from { opacity: 0; transform: translateY(12px) scale(.97); } to { opacity: 1; transform: none; } }
+  .reveal .stat, .reveal .nutri-row, .reveal .meal-block, .reveal .bar-label, .reveal .bar { animation: riseIn .45s var(--ease) both; }
+  .reveal .stat:nth-child(2) { animation-delay: 60ms; }
+  .reveal .stat:nth-child(3) { animation-delay: 120ms; }
+  .reveal .stat:nth-child(4) { animation-delay: 180ms; }
+
+  /* Büyük sayılar */
+  .stat { background: linear-gradient(180deg, var(--card), var(--gray-bg)); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
+  .stat .v { font-size: 1.35rem; font-weight: 800; font-variant-numeric: tabular-nums;
+    background: var(--grad-text); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+  /* Uyarılar ve etiketler */
+  .alert { border-radius: 12px; }
+  .alert.red { animation: alertIn .6s var(--ease) both, attention 1.6s ease-out .2s 1; }
+  @keyframes alertIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+  @keyframes attention { 0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, .5); } 100% { box-shadow: 0 0 0 14px rgba(239, 68, 68, 0); } }
+  .tag.green, .tag.red { animation: tagPop .5s var(--ease) both; }
+  @keyframes tagPop { 0% { transform: scale(.6); opacity: 0; } 70% { transform: scale(1.08); } 100% { transform: none; opacity: 1; } }
+  .nutri-row { border-radius: 6px; transition: background-color .2s; }
+  .nutri-row:hover { background: var(--gray-bg); }
+
+  /* İlerleme çubukları dolarak gelir */
+  .bar { height: 10px; }
+  .bar > span { background: linear-gradient(90deg, var(--accent), #7c3aed); transform-origin: left; animation: grow 1.1s var(--ease) both; }
+  .bar > span.over { background: linear-gradient(90deg, #f59e0b, #ea580c); }
+  @keyframes grow { from { transform: scaleX(0); } }
+  .meal-card { animation: riseIn .45s var(--ease) both; }
+  .meal-card img { border-radius: 12px; }
+
+  /* Kamera: canlı rozeti yanıp söner, analizde tarama çizgisi */
+  .camera-box { border-radius: 14px; }
+  .live-badge { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 4px 10px; }
+  .live-badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: blink 1.2s infinite; }
+  @keyframes blink { 50% { opacity: .2; } }
+  .camera-box.scanning::after {
+    content: ""; position: absolute; left: 0; right: 0; height: 30%; top: -30%; pointer-events: none;
+    background: linear-gradient(180deg, transparent, rgba(16, 185, 129, .35) 70%, rgba(167, 243, 208, .9));
+    border-bottom: 2px solid #6ee7b7; animation: scan 1.6s ease-in-out infinite;
+  }
+  @keyframes scan { from { top: -30%; } to { top: 100%; } }
+  .bubble { border-radius: 14px 14px 14px 4px; animation: bubbleIn .4s var(--ease) both; }
+  .bubble.user { border-radius: 14px 14px 4px 14px; }
+  @keyframes bubbleIn { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
 </style>
 </head>
 <body>
@@ -421,9 +523,11 @@
   <!-- ============ ANA MENÜ ============ -->
   <div id="view-menu" data-view>
     <section class="hero" aria-labelledby="hero-title">
+      <span class="hero-badge"><span class="dot"></span>TÜBİTAK Gıda Güvenliği Projesi</span>
       <p class="hero-hi" id="heroGreeting">Merhaba 👋</p>
       <h1 id="hero-title">Bugün tabağında ne var?</h1>
       <p class="hero-sub">Fotoğraf çek, etiketi okut ya da programını oluştur; gerisini yapay zeka halletsin.</p>
+      <div class="hero-chips"><span>🤖 Yapay zeka</span><span>🔬 Bilimsel eşikler</span><span>📱 Telefona yüklenir</span></div>
     </section>
     <div class="menu-grid">
       <button type="button" class="tile" data-go="photo">
@@ -1020,6 +1124,7 @@ function handleSubmit(e) {
     '<div class="product-head" style="margin-bottom:4px"><h3>' + escapeHtml(result.name) + '</h3>' + overallTag(result) + '</div>'
     + renderAnalysis(result, false);
   $("resultCard").classList.remove("hidden");
+  revealCard($("resultCard"));
 
   const list = loadProducts();
   list.unshift(result);
@@ -1431,10 +1536,13 @@ async function runPhotoAnalysis() {
   setPhotoError("");
   $("photoAnalyzeBtn").disabled = true;
   $("photoStatus").innerHTML = '<span class="spinner"></span>Yapay zeka analiz ediyor…';
+  const camBox = $("photoPreview").closest(".camera-box");
+  camBox.classList.add("scanning");
   try {
     const result = await analyzeFoodImage(photoState.image, $("photoNote").value.trim());
     $("foodResultBody").innerHTML = renderFoodResult(result);
     $("foodResultCard").classList.remove("hidden");
+    revealCard($("foodResultCard"));
     if (result.is_food) await saveMeal(result, photoState.image);
     $("foodResultCard").scrollIntoView({ behavior: "smooth", block: "start" });
     $("photoStatus").textContent = "";
@@ -1442,6 +1550,7 @@ async function runPhotoAnalysis() {
     setPhotoError(err.message);
     $("photoStatus").textContent = "";
   } finally {
+    camBox.classList.remove("scanning");
     photoState.analyzing = false;
     $("photoAnalyzeBtn").disabled = !photoState.image;
   }
@@ -1569,10 +1678,10 @@ function addBubble(who, text) {
 
 function updateLiveStats(t) {
   t = t || {};
-  $("lsKcal").textContent = fmtNum(t.calories_kcal, 0);
-  $("lsProt").textContent = fmtNum(t.protein_g);
-  $("lsFat").textContent = fmtNum(t.fat_g);
-  $("lsCarb").textContent = fmtNum(t.carbs_g);
+  countUpEl($("lsKcal"), fmtNum(t.calories_kcal, 0));
+  countUpEl($("lsProt"), fmtNum(t.protein_g));
+  countUpEl($("lsFat"), fmtNum(t.fat_g));
+  countUpEl($("lsCarb"), fmtNum(t.carbs_g));
 }
 
 function applyLiveResult(r) {
@@ -2047,6 +2156,8 @@ function initProgramView() {
     saveProgram(p);
     $("menuError").classList.add("hidden");
     showProgram(p);
+    revealCard($("programCard"));
+    revealCard($("todayCard"));
     $("programCard").scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
@@ -2066,6 +2177,7 @@ function initProgramView() {
       p.menu = await generateMenu(p);
       saveProgram(p);
       showProgram(p);
+      revealCard($("menuBody").closest(".card"));
     } catch (err) {
       $("menuError").textContent = err.message;
       $("menuError").classList.remove("hidden");
@@ -2208,8 +2320,64 @@ function showView(name) {
   $("profileCard").classList.toggle("hidden", name === "settings");
   if (name === "program") showProgram(loadProgram()); // bugünkü ilerlemeyi tazele
   if (name === "menu") updateGreeting();
+  placeProfileCard(name);
   window.scrollTo(0, 0);
+  playViewEnter($("view-" + name));
 }
+
+// Ana menüde profil kartı karşılama alanının altında, diğer ekranlarda en üstte durur.
+function placeProfileCard(name) {
+  const card = $("profileCard"), hero = document.querySelector("#view-menu .hero"), main = document.querySelector("main");
+  if (name === "menu" && hero) { if (hero.nextElementSibling !== card) hero.after(card); }
+  else if (card.parentElement !== main) main.prepend(card);
+}
+
+/* ---------- Sunum efektleri: yardımcılar ---------- */
+
+// Ayarlar > Animasyonlar kapalıysa veya sistem "hareketi azalt" diyorsa hareket yok.
+function reduceMotion() {
+  if (document.documentElement.classList.contains("no-anim")) return true;
+  return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
+// Ekrana girerken kartları sırayla (kademeli) belirtir.
+function playViewEnter(view) {
+  if (!view) return;
+  view.querySelectorAll(".card:not(.hidden)").forEach((el, i) => el.style.setProperty("--i", Math.min(i, 8)));
+  view.classList.remove("view-enter");
+  void view.offsetWidth;                     // animasyonu yeniden başlat
+  view.classList.add("view-enter");
+}
+
+// Sonuç kartını canlandırır ve içindeki sayıları sıfırdan sayarak gösterir.
+function revealCard(card) {
+  if (!card) return;
+  card.classList.remove("reveal");
+  void card.offsetWidth;
+  card.classList.add("reveal");
+  if (!reduceMotion()) card.querySelectorAll(".stat .v").forEach(el => countUpEl(el, el.textContent));
+}
+
+// "1.234", "12,5" veya "2.450 g" gibi Türkçe biçimli sayıları 0'dan sayar; sonunda metni aynen geri koyar.
+function countUpEl(el, finalText) {
+  const stop = () => { clearTimeout(el._countDone); if (el._countRaf) cancelAnimationFrame(el._countRaf); el._countRaf = null; };
+  const m = /^(-?[\d.]+)(?:,(\d+))?(\s+\S+)?$/.exec((finalText || "").trim());
+  const target = m ? parseFloat(m[1].replace(/\./g, "") + (m[2] ? "." + m[2] : "")) : NaN;
+  if (!m || reduceMotion() || !isFinite(target) || target === 0) { stop(); el.textContent = finalText; return; }
+  const decimals = m[2] ? m[2].length : 0, suffix = m[3] || "";
+  const fmt = v => v.toLocaleString("tr-TR", { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) + suffix;
+  const start = performance.now(), dur = 900;
+  stop();
+  // Yedek: sekme arka plandaysa kare çizilmeyebilir; süre dolunca son değeri kesin yaz.
+  el._countDone = setTimeout(() => { stop(); el.textContent = finalText; }, dur + 150);
+  const step = now => {
+    const p = Math.min(1, (now - start) / dur);
+    if (p < 1) { el.textContent = fmt(target * (1 - Math.pow(1 - p, 3))); el._countRaf = requestAnimationFrame(step); }
+    else { stop(); el.textContent = finalText; }
+  };
+  el._countRaf = requestAnimationFrame(step);
+}
+
 
 function init() {
   const saved = loadProfile();
