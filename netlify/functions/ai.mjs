@@ -81,6 +81,8 @@ export default async (req, context) => {
   let body;
   try { body = await req.json(); } catch { return json(400, { error: "Geçersiz istek." }); }
 
+  if (body?.kind === "image") return generateImage(body.prompt);
+
   const kindCfg = cfg.kinds[body?.kind];
   if (!kindCfg || !Object.prototype.hasOwnProperty.call(cfg.kinds, body.kind)) {
     return json(400, { error: "Bilinmeyen işlem türü." });
@@ -205,6 +207,61 @@ async function callNvidia(apiKey, kind, kindCfg, content) {
     console.error("NVIDIA yanıtı JSON değil:", String(choice?.message?.content).slice(0, 300));
     return json(502, { error: "Yapay zeka yanıtı okunamadı. Tekrar deneyin." });
   }
+}
+
+// ---------- Görsel üretimi (NVIDIA üzerinde FLUX 3 Klein) ----------
+// Yalnızca tarif görseli içindir: istem kısa tutulur ve sunucu tarafında yemek fotoğrafı çerçevesine yerleştirilir.
+
+const MAX_IMAGE_PROMPT = 300;
+
+export function buildImagePrompt(raw) {
+  const p = String(raw || "").replace(/[\u0000-\u001f<>{}\[\]\\]/g, " ").replace(/\s+/g, " ").trim();
+  if (!p || p.length > MAX_IMAGE_PROMPT) return null;
+  return "Appetizing homemade food photography of " + p
+    + ". Served on a ceramic plate on a wooden kitchen table, soft natural window light, shallow depth of field,"
+    + " realistic, high detail, no text, no people.";
+}
+
+async function generateImage(rawPrompt) {
+  const prompt = buildImagePrompt(rawPrompt);
+  if (!prompt) return json(400, { error: "Görsel tarifi boş ya da çok uzun." });
+  const apiKey = env("NVIDIA_API_KEY");
+  if (!apiKey) return json(503, { error: "Görsel üretimi bu sitede etkin değil." });
+  const ic = cfg.nvidia.image;
+  const headers = { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + apiKey };
+  const started = Date.now();
+  let res;
+  try {
+    res = await fetch(ic.url, {
+      method: "POST", headers,
+      body: JSON.stringify({ prompt, width: ic.width, height: ic.height, steps: ic.steps, samples: 1 })
+    });
+    // Uzun süren isteklerde NVIDIA 202 + NVCF-REQID döndürür: sonucu bekle (fonksiyon süresi sınırlı).
+    while (res.status === 202 && Date.now() - started < 22_000) {
+      const reqId = res.headers.get("nvcf-reqid");
+      if (!reqId) break;
+      await new Promise(r => setTimeout(r, 1500));
+      res = await fetch("https://api.nvcf.nvidia.com/v2/nvcf/pexec/status/" + encodeURIComponent(reqId), { headers });
+    }
+  } catch (err) {
+    console.error("Görsel isteği gönderilemedi:", err?.message);
+    return json(502, { error: "Görsel hizmetine ulaşılamadı." });
+  }
+  if (res.status === 202) return json(504, { error: "Görsel zamanında hazırlanamadı. Tekrar deneyin." });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    console.error("Görsel hata yanıtı:", res.status, JSON.stringify(data)?.slice(0, 300));
+    if (res.status === 429) return json(429, { error: "Görsel üretim sınırına ulaşıldı. Biraz sonra tekrar deneyin." });
+    if (res.status === 422) return json(422, { error: "Görsel bu tarif için üretilemedi." });
+    return json(502, { error: "Görsel hizmeti hata verdi (" + res.status + ")." });
+  }
+  const art = Array.isArray(data?.artifacts) ? data.artifacts[0] : null;
+  if (art && art.finishReason && art.finishReason !== "SUCCESS") {
+    return json(422, { error: art.finishReason === "CONTENT_FILTERED" ? "Görsel içerik filtresine takıldı." : "Görsel üretilemedi." });
+  }
+  const b64 = typeof art?.base64 === "string" ? art.base64 : (typeof data?.b64_image === "string" ? data.b64_image : "");
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) return json(502, { error: "Görsel yanıtı okunamadı." });
+  return json(200, { image: "data:image/jpeg;base64," + b64 });
 }
 
 export const config = {

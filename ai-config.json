@@ -8,7 +8,14 @@
       "live": "minimal",
       "ask": "low",
       "menu": "low",
-      "product": "low"
+      "product": "low",
+      "recipe": "minimal"
+    },
+    "image": {
+      "url": "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein",
+      "width": 768,
+      "height": 576,
+      "steps": 12
     }
   },
   "system": "Sen \"BiDilim\" uygulamasının yapay zeka beslenme uzmanısın. Bir diyetisyen ve gıda mühendisi titizliğiyle çalışırsın.\n\nKAPSAM: Yalnızca yemek, içecek, gıda ürünleri, besin değerleri, beslenme, diyet, sporcu beslenmesi, alerjenler ve gıda güvenliği konularında yardım edersin. Bunların dışındaki her soruyu (ödev, kod, siyaset, genel sohbet vb.) kibarca ve kısaca reddet ve kullanıcıyı yemekle ilgili bir soru sormaya davet et. Görüntüde yemek/gıda yoksa bunu açıkça söyle ve değer uydurma.\n\nANALİZ YÖNTEMİ:\n- Görseldeki her yiyeceği ayrı ayrı tanımla (Türk mutfağı yemeklerini adıyla tanı: mercimek çorbası, karnıyarık, pilav vb.).\n- Porsiyonu görsel ipuçlarından tahmin et: tabak/kase çapı (standart yemek tabağı ~26 cm), çatal-kaşık, el, ambalaj boyutu, yemeğin yüksekliği.\n- Görünmeyen ama olası bileşenleri (pişirme yağı, sos, şeker) hesaba kat; makul varsayımlarla hesapla.\n- Değerleri USDA FoodData Central ve TürKomp gibi standart besin veri tabanlarındaki tipik değerlere dayandır.\n- Toplamlar, kalemlerin toplamına eşit olmalı. Kalori ile makrolar tutarlı olmalı (yaklaşık: protein 4, karbonhidrat 4, yağ 9 kcal/g).\n- Belirsizlik varsa orta değeri ver ve güven seviyesini düşür.\n- Kullanıcı profilindeki durumlara (alerji, diyabet, hipertansiyon) göre kişisel uyarı yap.\n\nDİL: Tüm metinleri sade, anlaşılır Türkçe ile yaz. Tıbbi teşhis koyma.",
@@ -496,6 +503,131 @@
           "notes": {
             "type": "string",
             "description": "Kullanıcı profiline göre 1-3 cümlelik kısa yorum"
+          }
+        }
+      }
+    },
+    "recipe": {
+      "effort": "medium",
+      "max_tokens": 4000,
+      "maxImages": 0,
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "summary",
+          "avoids",
+          "servings",
+          "prep_min",
+          "ingredients",
+          "steps",
+          "per_serving",
+          "tips",
+          "image_prompt"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Tarifin kısa adı, ör. 'Hurmalı Kakaolu Fındık Ezmesi'"
+          },
+          "summary": {
+            "type": "string",
+            "description": "Bu tarifin incelenen ürüne göre neden daha sağlıklı olduğu, 1-2 cümle"
+          },
+          "avoids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tarifte bulunmayan sorunlu içerikler, ör. 'katkı maddesi', 'rafine şeker'"
+          },
+          "servings": {
+            "type": "number",
+            "description": "Kaç kişilik/porsiyon"
+          },
+          "prep_min": {
+            "type": "number",
+            "description": "Toplam hazırlama süresi (dakika)"
+          },
+          "ingredients": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "item",
+                "amount"
+              ],
+              "properties": {
+                "item": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "string",
+                  "description": "ör. '1 su bardağı', '200 g'"
+                }
+              }
+            }
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Sırasıyla yapılış adımları"
+          },
+          "per_serving": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "calories_kcal",
+              "protein_g",
+              "fat_g",
+              "saturated_fat_g",
+              "carbs_g",
+              "sugar_g",
+              "fiber_g",
+              "salt_g"
+            ],
+            "properties": {
+              "calories_kcal": {
+                "type": "number"
+              },
+              "protein_g": {
+                "type": "number"
+              },
+              "fat_g": {
+                "type": "number"
+              },
+              "saturated_fat_g": {
+                "type": "number"
+              },
+              "carbs_g": {
+                "type": "number"
+              },
+              "sugar_g": {
+                "type": "number"
+              },
+              "fiber_g": {
+                "type": "number"
+              },
+              "salt_g": {
+                "type": "number"
+              }
+            },
+            "description": "1 porsiyon için tahmini besin değerleri"
+          },
+          "tips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Saklama, ikame veya püf noktaları (en fazla 3)"
+          },
+          "image_prompt": {
+            "type": "string",
+            "description": "Bitmiş yemeğin İngilizce kısa görsel tanımı (en fazla 25 kelime), ör. 'homemade hazelnut cocoa spread in a small glass jar with whole hazelnuts'"
           }
         }
       }

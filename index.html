@@ -510,6 +510,23 @@
   .per100 td { padding: 5px 4px; border-bottom: 1px solid var(--border); }
   .per100 td:last-child { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
   .per100 tr:last-child td { border-bottom: none; }
+
+  /* Doğal alternatif tarif */
+  .alt-box { margin-top: 14px; padding: 14px; border-radius: 14px; border: 1px dashed var(--green-border);
+    background: var(--green-bg); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .alt-box p { margin: 0; flex: 1 1 220px; font-size: .9rem; color: var(--text); }
+  .alt-btn { background: linear-gradient(135deg, #16a34a, #65a30d) !important; border-color: transparent !important; color: #fff !important; font-weight: 700; }
+  .recipe-img { position: relative; aspect-ratio: 4 / 3; border-radius: 14px; overflow: hidden; margin: 0 0 12px;
+    background: linear-gradient(120deg, var(--gray-bg), var(--card), var(--gray-bg)); background-size: 200% 100%;
+    animation: shimmer 1.4s linear infinite; display: grid; place-items: center; color: var(--muted); font-size: .88rem; text-align: center; }
+  .recipe-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: popIn .6s var(--ease) both; }
+  .recipe-img.done { animation: none; background: var(--gray-bg); }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+  .recipe-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+  .recipe-list { margin: 0 0 10px; padding-left: 20px; }
+  .recipe-list li { margin: 4px 0; font-size: .92rem; }
+  .recipe-list.steps li { margin: 8px 0; }
+  .recipe-list .amt { color: var(--muted); }
   @keyframes bubbleIn { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
 </style>
 </head>
@@ -758,6 +775,11 @@
     <section class="card hidden" id="resultCard" aria-live="polite">
       <h2>Analiz Sonucu</h2>
       <div id="resultBody"></div>
+    </section>
+
+    <section class="card hidden" id="recipeCard" aria-live="polite">
+      <h2>🌿 Doğal Alternatif Tarif</h2>
+      <div id="recipeBody"></div>
     </section>
 
     <section class="card" aria-labelledby="liste-baslik">
@@ -1179,7 +1201,11 @@ function handleSubmit(e) {
   const result = analyzeProduct({ name, ingredients, sugar, salt, satFat }, currentProfile());
   $("resultBody").innerHTML =
     '<div class="product-head" style="margin-bottom:4px"><h3>' + escapeHtml(result.name) + '</h3>' + overallTag(result) + '</div>'
-    + renderAnalysis(result, false);
+    + renderAnalysis(result, false)
+    + altOfferHtml(result);
+  recipeState.product = result;
+  recipeState.imageSeq++;
+  $("recipeCard").classList.add("hidden");
   $("resultCard").classList.remove("hidden");
   revealCard($("resultCard"));
 
@@ -1196,6 +1222,11 @@ function initLabelView() {
     $("productForm").reset();
     showError("");
     $("resultCard").classList.add("hidden");
+    $("recipeCard").classList.add("hidden");
+    recipeState.product = null;
+  });
+  $("view-label").addEventListener("click", e => {
+    if (e.target.closest && e.target.closest("[data-alt-recipe]")) showAlternativeRecipe();
   });
   $("savedList").addEventListener("click", e => {
     const id = e.target.dataset && e.target.dataset.delete;
@@ -1980,6 +2011,161 @@ function initScanView() {
   $("barcodeInput").addEventListener("keydown", e => {
     if (e.key === "Enter") { e.preventDefault(); stopScanCamera(); handleBarcode(cleanBarcode($("barcodeInput").value)); }
   });
+}
+
+/* =========================================================
+   DOĞAL ALTERNATİF TARİF (yapay zeka) + TARİF GÖRSELİ (NVIDIA Cosmos)
+   ========================================================= */
+
+const RECIPE_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["title", "summary", "avoids", "servings", "prep_min", "ingredients", "steps", "per_serving", "tips", "image_prompt"],
+  properties: {
+    title: { type: "string", description: "Tarifin kısa adı, ör. 'Hurmalı Kakaolu Fındık Ezmesi'" },
+    summary: { type: "string", description: "Bu tarifin incelenen ürüne göre neden daha sağlıklı olduğu, 1-2 cümle" },
+    avoids: { type: "array", items: { type: "string" }, description: "Tarifte bulunmayan sorunlu içerikler, ör. 'katkı maddesi', 'rafine şeker'" },
+    servings: { type: "number", description: "Kaç kişilik/porsiyon" },
+    prep_min: { type: "number", description: "Toplam hazırlama süresi (dakika)" },
+    ingredients: {
+      type: "array",
+      items: {
+        type: "object", additionalProperties: false, required: ["item", "amount"],
+        properties: { item: { type: "string" }, amount: { type: "string", description: "ör. '1 su bardağı', '200 g'" } }
+      }
+    },
+    steps: { type: "array", items: { type: "string" }, description: "Sırasıyla yapılış adımları" },
+    per_serving: { ...NUTR_OBJECT, description: "1 porsiyon için tahmini besin değerleri" },
+    tips: { type: "array", items: { type: "string" }, description: "Saklama, ikame veya püf noktaları (en fazla 3)" },
+    image_prompt: { type: "string", description: "Bitmiş yemeğin İngilizce kısa görsel tanımı (en fazla 25 kelime), ör. 'homemade hazelnut cocoa spread in a small glass jar with whole hazelnuts'" }
+  }
+};
+
+const recipeState = { product: null, busy: false, imageSeq: 0 };
+
+// Analiz sonucundaki sorunları düz metin olarak özetler.
+function productIssues(a) {
+  const out = [];
+  for (const al of a.allergens || []) if (al.found && al.found.length) out.push(al.label + " alerjeni (" + al.found.join(", ") + ")");
+  for (const n of a.nutrients || []) if (n.status === "high" || n.status === "high-critical") out.push(n.text + " (" + fmt(n.value) + " g/100 g, sınır " + fmt(n.limit) + " g)");
+  if ((a.additives || []).length) out.push("katkı maddeleri: " + a.additives.map(x => x.code + (x.name ? " " + x.name : "")).join(", "));
+  return out;
+}
+
+function needsAlternative(a) { return !!a && (a.overall !== "ok" || (a.additives || []).length > 0); }
+
+function altOfferHtml(a) {
+  if (!needsAlternative(a)) return "";
+  return '<div class="alt-box"><p><strong>Bu ürünün içeriği pek iç açıcı değil.</strong> Evde kolayca yapabileceğin doğal bir alternatifini görmek ister misin?</p>'
+    + '<button type="button" class="alt-btn" data-alt-recipe>🌿 Doğal alternatif tarif öner</button></div>';
+}
+
+async function requestRecipe(a) {
+  const issues = productIssues(a);
+  const text = profileText()
+    + "\nKullanıcının incelediği paketli ürün: " + a.name + "."
+    + (a.ingredients ? "\nİçindekiler: " + String(a.ingredients).slice(0, 1500) : "")
+    + "\nSorunlu bulunanlar: " + (issues.length ? issues.join("; ") : "katkı maddeleri ve işlenmişlik") + "."
+    + "\nBu ürünün yerine evde kolayca yapılabilecek, doğal ve daha sağlıklı bir alternatif tarif ver. Aynı ihtiyacı karşılasın"
+    + " (aynı tür yiyecek/atıştırmalık), katkı maddesi içermesin, şekeri, tuzu ve doymuş yağı mümkün olduğunca azaltsın."
+    + " Kullanıcının alerjilerine kesinlikle uygun olsun. Malzemeler Türkiye'de kolay bulunsun, adımlar açık ve kısa olsun."
+    + " summary ve tips yalnızca tarifin kendisini anlatsın: görselden, verilen bilgiden ya da kendinden hiç bahsetme, yazım hatası yapma."
+    + " image_prompt alanına bitmiş yemeğin İngilizce kısa görsel tanımını yaz.";
+  return callClaude("recipe", { system: SYSTEM_PROMPT, content: [{ type: "text", text }], schema: RECIPE_SCHEMA, effort: "medium" });
+}
+
+// Tarif görseli yalnızca site sunucusunda (NVIDIA) üretilebilir.
+async function requestRecipeImage(prompt) {
+  if (!serverModeAvailable()) throw new AIError("Görsel yalnızca site internetten açıldığında hazırlanabilir.");
+  let res;
+  try {
+    res = await fetch(SERVER_AI_URL, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "image", prompt: String(prompt || "").slice(0, 300) }) });
+  } catch (e) { throw new AIError("Görsel için sunucuya bağlanılamadı."); }
+  const body = await res.json().catch(() => null);
+  if (!res.ok || !body || typeof body.image !== "string" || !body.image.startsWith("data:image/jpeg;base64,")) {
+    throw new AIError(body && body.error ? body.error : "Görsel hazırlanamadı.");
+  }
+  return body.image;
+}
+
+// Modelin tarif metnine karıştırdığı kendi notlarını (görsel/girdi yorumları) ayıklar.
+const RECIPE_NOTE_RE = /(görsel|fotoğraf|resim|yüklen|metinden|verilen bilgi|etikette|okunam|tahminidir|yapay zeka)/i;
+function cleanRecipeText(t) {
+  const parts = String(t || "").split(/(?<=[.!?])\s+/).filter(x => x.trim() && !RECIPE_NOTE_RE.test(x));
+  return parts.join(" ").trim();
+}
+function cleanRecipe(r) {
+  const out = { ...r };
+  out.summary = cleanRecipeText(r.summary);
+  out.tips = (Array.isArray(r.tips) ? r.tips : []).map(cleanRecipeText).filter(Boolean).slice(0, 3);
+  return out;
+}
+
+function renderRecipe(r) {
+  const ps = r.per_serving || {};
+  const items = (r.ingredients || []).map(i => "<li>" + escapeHtml(i.item) + (i.amount ? ' <span class="amt">— ' + escapeHtml(i.amount) + "</span>" : "") + "</li>").join("");
+  const steps = (r.steps || []).map(s => "<li>" + escapeHtml(s) + "</li>").join("");
+  return '<div class="recipe-img" id="recipeImg"><span><span class="spinner"></span>Tarifin görseli hazırlanıyor…</span></div>'
+    + '<h3 style="margin:0">' + escapeHtml(r.title || "Doğal tarif") + "</h3>"
+    + '<div class="recipe-meta">'
+    + (r.prep_min ? '<span class="tag gray">⏱ ' + fmtNum(r.prep_min, 0) + " dk</span>" : "")
+    + (r.servings ? '<span class="tag gray">🍽 ' + fmtNum(r.servings, 0) + " porsiyon</span>" : "")
+    + (r.avoids || []).slice(0, 4).map(x => '<span class="tag green">✓ ' + escapeHtml(x) + " yok</span>").join("")
+    + "</div>"
+    + (r.summary ? '<div class="alert green">' + escapeHtml(r.summary) + "</div>" : "")
+    + '<div class="stat-grid">' + ["calories_kcal", "protein_g", "sugar_g", "salt_g"].map(k =>
+        '<div class="stat"><div class="v">' + fmtNum(ps[k], k === "calories_kcal" ? 0 : 1) + '</div><div class="l">'
+        + NUTR_LABELS[k][0] + " (" + NUTR_LABELS[k][1] + ")</div></div>").join("") + "</div>"
+    + '<p class="hint" style="margin:-6px 0 10px">1 porsiyon için tahmini değerler.</p>'
+    + '<div class="section-title">Malzemeler</div><ul class="recipe-list">' + items + "</ul>"
+    + '<div class="section-title">Yapılışı</div><ol class="recipe-list steps">' + steps + "</ol>"
+    + listBlock("İpuçları", r.tips, "blue")
+    + '<div class="actions" style="margin-top:12px"><button type="button" data-alt-recipe>🔄 Başka bir tarif öner</button></div>';
+}
+
+async function showAlternativeRecipe() {
+  const a = recipeState.product;
+  if (!a || recipeState.busy) return;
+  recipeState.busy = true;
+  const card = $("recipeCard"), body = $("recipeBody");
+  document.querySelectorAll("[data-alt-recipe]").forEach(b => { b.disabled = true; });
+  card.classList.remove("hidden");
+  body.innerHTML = '<p class="product-meta"><span class="spinner"></span>Yapay zeka sana özel doğal bir tarif hazırlıyor…</p>';
+  card.scrollIntoView({ behavior: "smooth", block: "start" });
+  const seq = ++recipeState.imageSeq;
+  try {
+    let raw;
+    try { raw = await requestRecipe(a); }
+    catch (e) {
+      // Sunucu süre sınırına takıldıysa (504/502) bir kez kendiliğinden tekrar dene.
+      if (!/\((504|502)\)|zaman/i.test(e.message || "")) throw e;
+      body.innerHTML = '<p class="product-meta"><span class="spinner"></span>Biraz uzun sürdü, bir kez daha deniyorum…</p>';
+      raw = await requestRecipe(a);
+    }
+    const r = cleanRecipe(raw);
+    body.innerHTML = renderRecipe(r);
+    revealCard(card);
+    requestRecipeImage(r.image_prompt || r.title)
+      .then(src => {
+        if (seq !== recipeState.imageSeq || !$("recipeImg")) return;
+        const box = $("recipeImg");
+        box.innerHTML = '<img alt="' + escapeHtml(r.title || "Tarif görseli") + '" src="' + src + '">';
+        box.classList.add("done");
+      })
+      .catch(err => {
+        if (seq !== recipeState.imageSeq || !$("recipeImg")) return;
+        const box = $("recipeImg");
+        box.classList.add("done");
+        box.innerHTML = '<span>🥗<br>' + escapeHtml(err.message) + "</span>";
+      });
+  } catch (err) {
+    body.innerHTML = '<div class="alert red">' + escapeHtml(err.message) + "</div>"
+      + '<div class="actions"><button type="button" data-alt-recipe>Tekrar dene</button></div>';
+  } finally {
+    recipeState.busy = false;
+    document.querySelectorAll("[data-alt-recipe]").forEach(b => { b.disabled = false; });
+  }
 }
 
 function makeThumb(img) {
@@ -2886,7 +3072,8 @@ async function runConfigCheck() {
     live: same(cfg.kinds.live.schema, LIVE_SCHEMA),
     ask: same(cfg.kinds.ask.schema, ASK_SCHEMA),
     menu: same(cfg.kinds.menu.schema, MENU_SCHEMA),
-    product: same(cfg.kinds.product && cfg.kinds.product.schema, PRODUCT_SCHEMA)
+    product: same(cfg.kinds.product && cfg.kinds.product.schema, PRODUCT_SCHEMA),
+    recipe: same(cfg.kinds.recipe && cfg.kinds.recipe.schema, RECIPE_SCHEMA)
   };
   const ok = Object.values(checks).every(Boolean);
   console[ok ? "log" : "error"]("ai-config.json " + (ok ? "güncel ✓" : "FARKLI ✗"), checks);
@@ -2951,7 +3138,13 @@ function runTests() {
     ["Birleştirme: eksik değer YZ'den", mergeProducts(offToProduct("3017620422003", { product_name: "Nutella", brands: "Ferrero, Nutella", quantity: "400 g", allergens_tags: ["en:milk", "en:nuts", "en:soybeans"], traces_tags: ["en:gluten"], additives_tags: ["en:e322"], nutriscore_grade: "e", nova_group: 4, ingredients_text: "sugar, palm oil", nutriments: { "energy_100g": 2252, "sodium_100g": 0.04, "sugars_100g": 56.3, "saturated-fat_100g": 10.6 } }), { per100: { protein_g: 6 }, allergens: ["fındık"], ingredients: "", notes: "", image: "" }).per100.protein_g, 6],
     ["YZ: 'okunamadı' içindekiler boş sayılır", aiToProduct({ ingredients_text: "Etikette içindekiler listesi okunamıyor; uydurulmadı", per_100g: {}, allergens: [] }, null).ingredients, ""],
     ["YZ: gerçek içindekiler korunur", aiToProduct({ ingredients_text: "şeker, palm yağı, fındık", per_100g: {}, allergens: [] }, null).ingredients, "şeker, palm yağı, fındık"],
-    ["YZ: alerjen cümleleri ayıklanır", cleanAllergens(["Çilek yok görünüyor", "Fındık/hazelnut içeren krem alerjisi olan kişiler dikkatli olmalı", "Süt"]).join(","), "fındık,süt"]
+    ["YZ: alerjen cümleleri ayıklanır", cleanAllergens(["Çilek yok görünüyor", "Fındık/hazelnut içeren krem alerjisi olan kişiler dikkatli olmalı", "Süt"]).join(","), "fındık,süt"],
+    ["Tarif: uygun ürüne öneri çıkmaz", needsAlternative(analyzeProduct({ name: "Su", ingredients: "su", sugar: 0, salt: 0, satFat: 0 }, {})), false],
+    ["Tarif: yüksek şekerde öneri çıkar", needsAlternative(analyzeProduct({ name: "Gofret", ingredients: "şeker", sugar: 40, salt: null, satFat: null }, {})), true],
+    ["Tarif: E-kodu varsa öneri çıkar", needsAlternative(analyzeProduct({ name: "x", ingredients: "su, E211", sugar: 1, salt: 0.1, satFat: 0 }, {})), true],
+    ["Tarif: sorunlar metne dökülür", productIssues(analyzeProduct({ name: "x", ingredients: "süt tozu, E322", sugar: 40, salt: null, satFat: null }, { milk: true })).length, 3],
+    ["Tarif: düğme yalnız gerekince", altOfferHtml(analyzeProduct({ name: "Su", ingredients: "su", sugar: 0, salt: 0, satFat: 0 }, {})), ""],
+    ["Tarif: model notları ayıklanır", cleanRecipeText("Süt içermez. Görsel gerçekten yüklenmemiş görünüyor; içindekiler metinden çıkarılmıştır. Değerler yaklaşık tahminidir."), "Süt içermez."]
   ];
   let pass = 0;
   for (const [name, got, want] of cases) {
