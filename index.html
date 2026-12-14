@@ -481,6 +481,35 @@
   .bubble { border-radius: 14px 14px 14px 4px; animation: bubbleIn .4s var(--ease) both; }
   .bubble.user { border-radius: 14px 14px 4px 14px; }
   .bubble { white-space: pre-line; }
+
+  /* Ürün tanıma (barkod + fotoğraf) */
+  .barcode-row { display: flex; gap: 8px; align-items: flex-end; }
+  .barcode-row .field { flex: 1; margin: 0; }
+  .barcode-row button { flex-shrink: 0; }
+  #scanStatus:empty, #scanError:empty { display: none; }
+  #scanStatus { margin: 10px 0 0; }
+  .scan-frame {
+    position: absolute; left: 12%; right: 12%; top: 30%; bottom: 30%; border-radius: 12px; pointer-events: none;
+    border: 2px solid rgba(255, 255, 255, .85); box-shadow: 0 0 0 9999px rgba(0, 0, 0, .35);
+  }
+  .scan-frame::after {
+    content: ""; position: absolute; left: 6%; right: 6%; top: 50%; height: 2px; background: #ef4444;
+    box-shadow: 0 0 8px #ef4444; animation: scanPulse 1.4s ease-in-out infinite;
+  }
+  @keyframes scanPulse { 50% { opacity: .25; } }
+  .camera-box.photo-mode .scan-frame { display: none; }
+  .product-info { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+  .product-top { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 10px; }
+  .product-top img { width: 76px; height: 76px; object-fit: contain; border-radius: 10px; background: #fff; border: 1px solid var(--border); flex-shrink: 0; }
+  .product-top h3 { margin: 0 0 2px; font-size: 1.02rem; }
+  .product-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .nutri-score { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; font-weight: 700; }
+  .nutri-score b { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: #fff; font-size: .9rem; text-transform: uppercase; }
+  .ns-a { background: #038141; } .ns-b { background: #85bb2f; } .ns-c { background: #e6a700; } .ns-d { background: #ee8100; } .ns-e { background: #e63e11; }
+  .per100 { width: 100%; border-collapse: collapse; font-size: .88rem; }
+  .per100 td { padding: 5px 4px; border-bottom: 1px solid var(--border); }
+  .per100 td:last-child { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .per100 tr:last-child td { border-bottom: none; }
   @keyframes bubbleIn { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
 </style>
 </head>
@@ -663,6 +692,33 @@
   <!-- ============ ETİKET ANALİZİ (1. adım) ============ -->
   <div id="view-label" data-view class="hidden layout-2">
     <div class="col">
+    <section class="card" aria-labelledby="tanima-baslik" id="scanCard">
+      <h2 id="tanima-baslik">Ürünü Tanı</h2>
+      <p class="hint" style="margin:-6px 0 12px">Barkodu okutun ya da ürünün fotoğrafını çekin; bilgiler aşağıdaki forma kendiliğinden dolar ve analiz yapılır.
+        En iyi sonuç için <strong>arka yüzü</strong> (içindekiler ve besin tablosu) çekin.</p>
+      <div class="camera-box hidden" id="scanBox">
+        <video id="scanVideo" playsinline muted></video>
+        <img id="scanPreview" alt="Ürün fotoğrafı" class="hidden">
+        <div class="scan-frame" aria-hidden="true"></div>
+      </div>
+      <div class="actions" style="margin-bottom:12px">
+        <button type="button" id="scanBarcodeBtn">📷 Barkod Okut</button>
+        <button type="button" id="scanSnapBtn" class="primary hidden">Fotoğrafı Çek</button>
+        <button type="button" id="scanPhotoBtn">🖼️ Ürün Fotoğrafı</button>
+        <input type="file" id="scanFile" accept="image/*" capture="environment" class="hidden">
+      </div>
+      <div class="barcode-row">
+        <div class="field">
+          <label for="barcodeInput">Barkod numarası</label>
+          <input id="barcodeInput" type="text" inputmode="numeric" maxlength="14" placeholder="Örn: 3017620422003" autocomplete="off">
+        </div>
+        <button type="button" id="barcodeLookupBtn">Ara</button>
+      </div>
+      <p class="error hidden" id="scanError" role="alert"></p>
+      <p class="product-meta" id="scanStatus" aria-live="polite"></p>
+      <div id="productInfo" class="hidden"></div>
+    </section>
+
     <section class="card" aria-labelledby="form-baslik">
       <h2 id="form-baslik">Ürün Bilgisi Girişi</h2>
       <form id="productForm" novalidate>
@@ -1557,6 +1613,375 @@ async function runPhotoAnalysis() {
   }
 }
 
+/* =========================================================
+   ÜRÜN TANIMA — BARKOD (Open Food Facts) + ÜRÜN FOTOĞRAFI (yapay zeka)
+   ========================================================= */
+
+const OFF_URL = "https://world.openfoodfacts.org/api/v2/product/";
+const OFF_FIELDS = "product_name,product_name_tr,generic_name,brands,quantity,image_front_small_url,ingredients_text,"
+  + "ingredients_text_tr,allergens_tags,traces_tags,additives_tags,nutriscore_grade,nova_group,nutriments";
+const OFF_ALLERGENS = {
+  "en:milk": "süt", "en:gluten": "glüten", "en:nuts": "sert kabuklu yemiş", "en:peanuts": "yer fıstığı",
+  "en:soybeans": "soya", "en:eggs": "yumurta", "en:fish": "balık", "en:crustaceans": "kabuklu deniz ürünü",
+  "en:molluscs": "yumuşakça", "en:sesame-seeds": "susam", "en:celery": "kereviz", "en:mustard": "hardal",
+  "en:lupin": "acı bakla", "en:sulphur-dioxide-and-sulphites": "sülfit"
+};
+
+// EAN-8 / UPC-A / EAN-13 / GTIN-14: uzunluk ve kontrol basamağı doğru mu?
+function validBarcode(code) {
+  const s = String(code || "");
+  if (!/^(\d{8}|\d{12}|\d{13}|\d{14})$/.test(s)) return false;
+  const d = s.split("").map(Number);
+  const check = d.pop();
+  let sum = 0;
+  d.reverse().forEach((n, i) => { sum += n * (i % 2 === 0 ? 3 : 1); });
+  return (10 - (sum % 10)) % 10 === check;
+}
+
+function cleanBarcode(raw) { return String(raw || "").replace(/\D/g, ""); }
+
+// Open Food Facts kaydını uygulamanın ürün biçimine çevirir (değerler 100 g için).
+function offToProduct(code, p) {
+  const n = p.nutriments || {};
+  const num = k => (typeof n[k] === "number" && isFinite(n[k])) ? n[k] : null;
+  let kcal = num("energy-kcal_100g");
+  if (kcal === null && num("energy_100g") !== null) kcal = Math.round(num("energy_100g") / 4.184);
+  let salt = num("salt_100g");
+  if (salt === null && num("sodium_100g") !== null) salt = Math.round(num("sodium_100g") * 2.5 * 100) / 100;
+  const tagNames = tags => (tags || []).map(t => OFF_ALLERGENS[t]).filter(Boolean);
+  return {
+    source: "off",
+    barcode: code,
+    name: p.product_name_tr || p.product_name || p.generic_name || "Adı bilinmeyen ürün",
+    brand: String(p.brands || "").split(",")[0].trim(),
+    quantity: p.quantity || "",
+    image: /^https:\/\/images\.openfoodfacts\.org\//.test(p.image_front_small_url || "") ? p.image_front_small_url : "",
+    ingredients: p.ingredients_text_tr || p.ingredients_text || "",
+    per100: {
+      calories_kcal: kcal, protein_g: num("proteins_100g"), fat_g: num("fat_100g"),
+      saturated_fat_g: num("saturated-fat_100g"), carbs_g: num("carbohydrates_100g"),
+      sugar_g: num("sugars_100g"), fiber_g: num("fiber_100g"), salt_g: salt
+    },
+    nutriscore: /^[a-e]$/.test(p.nutriscore_grade || "") ? p.nutriscore_grade : "",
+    nova: [1, 2, 3, 4].includes(p.nova_group) ? p.nova_group : null,
+    allergens: [...new Set(tagNames(p.allergens_tags))],
+    traces: [...new Set(tagNames(p.traces_tags))],
+    additives: [...new Set((p.additives_tags || []).map(t => String(t).replace(/^en:/, "").toUpperCase()).filter(c => /^E\d{3}[A-I]?$/.test(c)))],
+    valuesNote: "Bilgiler Open Food Facts açık ürün veritabanından alındı.",
+    confidence: null, notes: ""
+  };
+}
+
+async function fetchOffProduct(code) {
+  let res;
+  try { res = await fetch(OFF_URL + code + ".json?fields=" + OFF_FIELDS); }
+  catch (e) { throw new AIError("Ürün veritabanına (Open Food Facts) ulaşılamadı. İnternet bağlantınızı kontrol edin."); }
+  if (res.status === 404) return null;
+  if (!res.ok) throw new AIError("Ürün veritabanı şu an yanıt vermiyor (" + res.status + "). Biraz sonra tekrar deneyin.");
+  const j = await res.json().catch(() => null);
+  if (!j || j.status !== 1 || !j.product) return null;
+  return offToProduct(code, j.product);
+}
+
+const PRODUCT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["is_product", "message", "product_name", "brand", "category", "quantity", "barcode",
+             "ingredients_text", "per_100g", "values_source", "allergens", "confidence", "notes"],
+  properties: {
+    is_product: { type: "boolean", description: "Fotoğrafta paketli bir gıda/içecek ürünü var mı" },
+    message: { type: "string", description: "is_product false ise kullanıcıya kısa açıklama; aksi halde boş" },
+    product_name: { type: "string", description: "Ürünün adı, ör. 'Çikolatalı Gofret'" },
+    brand: { type: "string", description: "Marka; görünmüyorsa boş" },
+    category: { type: "string", description: "Ürün türü, ör. 'bisküvi', 'meyve suyu'" },
+    quantity: { type: "string", description: "Net miktar, ör. '40 g'; görünmüyorsa boş" },
+    barcode: { type: "string", description: "Barkodun altındaki rakamlar tam ve net okunuyorsa yalnızca rakamlar; değilse boş" },
+    ingredients_text: { type: "string", description: "İçindekiler listesi etiketten aynen; görünmüyorsa boş" },
+    per_100g: { ...NUTR_OBJECT, description: "100 g (veya 100 ml) için besin değerleri" },
+    values_source: { type: "string", enum: ["etiket", "tahmin"], description: "Değerler etiketteki tablodan mı okundu, tipik değerlerden mi tahmin edildi" },
+    allergens: { type: "array", items: { type: "string" }, description: "Üründe bulunan veya bulunabilecek alerjenler (Türkçe)" },
+    confidence: { type: "string", enum: ["düşük", "orta", "yüksek"] },
+    notes: { type: "string", description: "Kullanıcı profiline göre 1-3 cümlelik kısa yorum" }
+  }
+};
+
+async function recognizeProductImage(img) {
+  const text = profileText()
+    + "\nBu, paketli bir gıda ürününün fotoğrafı. Ürünü tanı. Görünüyorsa barkod numarasını, içindekiler listesini ve"
+    + " besin değerleri tablosunu (100 g/100 ml için) etiketten aynen oku. Tablo görünmüyorsa bu tür ürünlerin tipik"
+    + " değerlerini tahmin et ve values_source alanında 'tahmin' yaz. Okuyamadığın bilgiyi uydurma."
+    + "\nKURALLAR: Okunamayan veya görünmeyen alanı tamamen BOŞ bırak (\"\"); alanın içine 'okunamadı', 'görünmüyor'"
+    + " gibi açıklama yazma. barcode alanına yalnızca rakam yaz. allergens listesine yalnızca alerjen adlarını tek tek yaz"
+    + " (ör. \"süt\", \"fındık\", \"glüten\"), cümle yazma. product_name kısa olsun (marka hariç, en fazla 5 kelime).";
+  return callClaude("product", {
+    system: SYSTEM_PROMPT,
+    content: [imageBlock(img.base64), { type: "text", text }],
+    schema: PRODUCT_SCHEMA,
+    effort: "medium"
+  });
+}
+
+// Yapay zekanın "okunamadı" gibi açıklamalarını boş sayar.
+const AI_NOTE_RE = /okunam|okunmuyor|uydur|görünm|görülm|belirsiz|net değil|seçilemi|bilinmiyor|tahmin edil/i;
+function aiField(v) { const t = String(v || "").trim(); return AI_NOTE_RE.test(t) ? "" : t; }
+
+const ALLERGEN_WORDS = ["süt", "laktoz", "glüten", "buğday", "yumurta", "yer fıstığı", "fındık", "badem", "ceviz",
+  "antep fıstığı", "kaju", "sert kabuklu yemiş", "soya", "susam", "balık", "kabuklu deniz ürünü", "yumuşakça",
+  "kereviz", "hardal", "acı bakla", "sülfit"];
+// Alerjen listesindeki cümlelerden yalnızca bilinen alerjen adlarını çıkarır.
+function cleanAllergens(list) {
+  const out = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    const t = String(raw || "").toLocaleLowerCase("tr").trim();
+    if (!t) continue;
+    if (t.length <= 25 && !/\s(yok|değil)\b/.test(t)) { out.push(t); continue; }
+    if (/\b(yok|içermez|değil)\b/.test(t)) continue;
+    for (const w of ALLERGEN_WORDS) if (t.includes(w)) out.push(w);
+  }
+  return [...new Set(out)];
+}
+
+function aiToProduct(r, img) {
+  const code = cleanBarcode(r.barcode);
+  return {
+    source: "ai",
+    barcode: validBarcode(code) ? code : "",
+    name: aiField(r.product_name) || "Adı okunamayan ürün",
+    brand: aiField(r.brand), quantity: aiField(r.quantity),
+    image: img && img.dataUrl ? img.dataUrl : "",
+    ingredients: aiField(r.ingredients_text),
+    per100: r.per_100g || {},
+    nutriscore: "", nova: null,
+    allergens: cleanAllergens(r.allergens), traces: [], additives: [],
+    valuesNote: r.values_source === "etiket"
+      ? "Değerler fotoğraftaki etiketten yapay zeka ile okundu."
+      : "Etikette besin tablosu görünmediği için değerler, bu tür ürünlerin tipik değerlerine göre TAHMİN edildi.",
+    confidence: r.confidence || null,
+    notes: r.notes || ""
+  };
+}
+
+// Veritabanında eksik kalan değerleri yapay zekanın okuduklarıyla tamamlar.
+function mergeProducts(off, ai) {
+  const per100 = { ...off.per100 };
+  for (const k of NUTR_KEYS) if (per100[k] === null || per100[k] === undefined) per100[k] = ai.per100[k] ?? null;
+  return { ...off, per100, ingredients: off.ingredients || ai.ingredients,
+    allergens: [...new Set([...off.allergens, ...ai.allergens])], notes: ai.notes,
+    image: off.image || ai.image };
+}
+
+function formAmount(v) { return (typeof v === "number" && isFinite(v)) ? fmt(Math.round(v * 100) / 100) : ""; }
+
+// Ürün bilgilerini etiket formuna doldurur (alerjen ve katkı bilgisi de taranabilsin diye metne eklenir).
+function productFormValues(prod) {
+  const name = (prod.brand && !prod.name.toLocaleLowerCase("tr").includes(prod.brand.toLocaleLowerCase("tr")) ? prod.brand + " " : "") + prod.name;
+  const extra = [];
+  if (prod.allergens.length) extra.push("Alerjen bilgisi: " + prod.allergens.join(", ") + ".");
+  if (prod.traces && prod.traces.length) extra.push("Eser miktarda içerebilir: " + prod.traces.join(", ") + ".");
+  if (prod.additives.length) extra.push("Katkı maddeleri: " + prod.additives.join(", ") + ".");
+  const ingredients = [prod.ingredients.trim(), ...extra].filter(Boolean).join("\n");
+  return {
+    name: name.slice(0, 80), ingredients,
+    sugar: formAmount(prod.per100.sugar_g), salt: formAmount(prod.per100.salt_g), satFat: formAmount(prod.per100.saturated_fat_g)
+  };
+}
+
+function renderProductInfo(prod) {
+  const rows = NUTR_KEYS.map(k => {
+    const v = prod.per100[k];
+    const [label, unit] = NUTR_LABELS[k];
+    return "<tr><td>" + label + "</td><td>" + (typeof v === "number" && isFinite(v) ? fmtNum(v, k === "calories_kcal" ? 0 : 1) + " " + unit : "—") + "</td></tr>";
+  }).join("");
+  const badges = [];
+  if (prod.nutriscore) badges.push('<span class="nutri-score">Nutri-Score <b class="ns-' + prod.nutriscore + '">' + prod.nutriscore + "</b></span>");
+  if (prod.nova) badges.push('<span class="tag ' + (prod.nova === 4 ? "orange" : "gray") + '">NOVA ' + prod.nova + (prod.nova === 4 ? " · ileri işlenmiş" : "") + "</span>");
+  badges.push('<span class="tag ' + (prod.source === "off" ? "green" : "blue") + '">' + (prod.source === "off" ? "Veritabanı" : "Yapay zeka") + "</span>");
+  if (prod.confidence) badges.push(confidenceTag(prod.confidence));
+  const meta = [prod.brand, prod.quantity, prod.barcode ? "Barkod " + prod.barcode : ""].filter(Boolean).map(escapeHtml).join(" · ");
+  return '<div class="product-info">'
+    + '<div class="product-top">' + (prod.image ? '<img src="' + escapeHtml(prod.image) + '" alt="" loading="lazy">' : "")
+    + "<div><h3>" + escapeHtml(prod.name) + "</h3>" + (meta ? '<div class="product-meta">' + meta + "</div>" : "")
+    + '<div class="product-badges">' + badges.join("") + "</div></div></div>"
+    + '<div class="section-title">100 g için besin değerleri</div>'
+    + '<table class="per100"><tbody>' + rows + "</tbody></table>"
+    + '<p class="hint" style="margin:8px 0 0">' + escapeHtml(prod.valuesNote) + "</p>"
+    + (prod.notes ? '<div class="alert blue" style="margin:10px 0 0">' + escapeHtml(prod.notes) + "</div>" : "")
+    + "</div>";
+}
+
+function showProduct(prod) {
+  const box = $("productInfo");
+  box.innerHTML = renderProductInfo(prod);
+  box.classList.remove("hidden");
+  revealCard(box);
+  const v = productFormValues(prod);
+  $("pName").value = v.name;
+  $("pIngredients").value = v.ingredients;
+  $("pSugar").value = v.sugar;
+  $("pSalt").value = v.salt;
+  $("pSatFat").value = v.satFat;
+  if (v.ingredients || v.sugar || v.salt || v.satFat) {
+    $("productForm").requestSubmit();
+  } else {
+    setScanStatus("Ürün tanındı ama analiz için içindekiler veya besin değeri yok. Arka yüzün fotoğrafını çekin ya da bilgileri elle girin.");
+  }
+}
+
+/* ---------- Durum, kamera ve akış ---------- */
+
+const scan = { busy: false, timer: null, detector: null };
+
+function setScanStatus(html) { $("scanStatus").innerHTML = html || ""; }
+function setScanError(msg) { $("scanError").textContent = msg || ""; $("scanError").classList.toggle("hidden", !msg); }
+
+async function getBarcodeDetector() {
+  if (scan.detector) return scan.detector;
+  if (!("BarcodeDetector" in window)) return null;
+  try {
+    const supported = await window.BarcodeDetector.getSupportedFormats();
+    const formats = ["ean_13", "ean_8", "upc_a", "upc_e"].filter(f => supported.includes(f));
+    if (!formats.length) return null;
+    scan.detector = new window.BarcodeDetector({ formats });
+    return scan.detector;
+  } catch (e) { return null; }
+}
+
+async function detectBarcodeIn(source) {
+  const det = await getBarcodeDetector();
+  if (!det) return "";
+  try {
+    const found = await det.detect(source);
+    for (const b of found) { const c = cleanBarcode(b.rawValue); if (validBarcode(c)) return c; }
+  } catch (e) {}
+  return "";
+}
+
+function stopScanCamera() {
+  clearTimeout(scan.timer); scan.timer = null;
+  stopCamera($("scanVideo"));
+  $("scanSnapBtn").classList.add("hidden");
+  $("scanBarcodeBtn").textContent = "📷 Barkod Okut";
+  if (!$("scanPreview").src || $("scanPreview").classList.contains("hidden")) $("scanBox").classList.add("hidden");
+}
+
+function setScanBusy(on, text) {
+  scan.busy = on;
+  ["scanBarcodeBtn", "scanPhotoBtn", "barcodeLookupBtn", "scanSnapBtn"].forEach(id => { $(id).disabled = on; });
+  setScanStatus(on ? '<span class="spinner"></span>' + escapeHtml(text || "") : "");
+}
+
+// Barkodla veritabanında arar; bulunamazsa null döner.
+async function lookupBarcode(code) {
+  $("barcodeInput").value = code;
+  setScanBusy(true, "Barkod " + code + " ürün veritabanında aranıyor…");
+  try { return await fetchOffProduct(code); }
+  finally { setScanBusy(false); }
+}
+
+async function handleBarcode(code) {
+  setScanError("");
+  if (!validBarcode(code)) { setScanError("Barkod numarası geçersiz. 8 veya 13 haneli numarayı kontrol edin."); return; }
+  try {
+    const prod = await lookupBarcode(code);
+    if (prod) { showProduct(prod); setScanStatus("✓ Ürün veritabanında bulundu."); return; }
+    setScanStatus("");
+    setScanError("Bu barkod Open Food Facts veritabanında yok (Türk ürünlerinin bir kısmı henüz eklenmemiş). "
+      + "\"Ürün Fotoğrafı\" ile arka yüzü çekin; yapay zeka etiketi okusun.");
+  } catch (err) { setScanError(err.message); }
+}
+
+// Ürün fotoğrafı: önce görüntüde barkod aranır (cihaz destekliyorsa), sonra yapay zeka ürünü tanır.
+async function handleProductImage(img) {
+  if (scan.busy) return;
+  setScanError("");
+  $("scanPreview").src = img.dataUrl;
+  $("scanPreview").classList.remove("hidden");
+  $("scanBox").classList.remove("hidden");
+  $("scanBox").classList.add("photo-mode", "scanning");
+  try {
+    const imgEl = $("scanPreview");
+    await (imgEl.decode ? imgEl.decode().catch(() => {}) : Promise.resolve());
+    const code = await detectBarcodeIn(imgEl);
+    if (code) {
+      const off = await lookupBarcode(code);
+      if (off) { showProduct(off); setScanStatus("✓ Fotoğraftaki barkod okundu, ürün veritabanında bulundu."); return; }
+    }
+    setScanBusy(true, "Yapay zeka ürünü tanıyor ve etiketi okuyor…");
+    let r;
+    try { r = await recognizeProductImage(img); } finally { setScanBusy(false); }
+    if (!r.is_product) { setScanError(r.message || "Fotoğrafta paketli bir gıda ürünü tanınamadı."); return; }
+    let prod = aiToProduct(r, img);
+    if (prod.barcode && prod.barcode !== code) {
+      const off = await lookupBarcode(prod.barcode).catch(() => null);
+      if (off) prod = mergeProducts(off, prod);
+    }
+    showProduct(prod);
+    setScanStatus(prod.source === "off" ? "✓ Yapay zeka barkodu okudu, ürün veritabanında bulundu." : "✓ Ürün yapay zeka ile tanındı.");
+  } catch (err) {
+    setScanError(err.message);
+  } finally {
+    $("scanBox").classList.remove("scanning");
+  }
+}
+
+async function startBarcodeScan() {
+  setScanError("");
+  $("scanPreview").classList.add("hidden");
+  $("scanBox").classList.remove("hidden", "photo-mode");
+  try { await startCamera($("scanVideo")); }
+  catch (err) { $("scanBox").classList.add("hidden"); setScanError(err.message); return; }
+  $("scanBarcodeBtn").textContent = "Kamerayı Kapat";
+  $("scanSnapBtn").classList.remove("hidden");
+  const det = await getBarcodeDetector();
+  if (!det) {
+    $("scanBox").classList.add("photo-mode");
+    setScanStatus("Bu tarayıcı canlı barkod okumayı desteklemiyor. Ürünü (barkodu veya etiketi) kameraya gösterip \"Fotoğrafı Çek\"e basın; yapay zeka okuyacak.");
+    return;
+  }
+  setScanStatus("Barkodu çerçevenin içine tutun…");
+  const loop = async () => {
+    if (!$("scanVideo").srcObject) return;
+    const code = $("scanVideo").videoWidth ? await detectBarcodeIn($("scanVideo")) : "";
+    if (code) {
+      if (navigator.vibrate) navigator.vibrate(80);
+      stopScanCamera();
+      $("scanBox").classList.add("hidden");
+      await handleBarcode(code);
+      return;
+    }
+    scan.timer = setTimeout(loop, 250);
+  };
+  loop();
+}
+
+function initScanView() {
+  $("scanBarcodeBtn").addEventListener("click", () => {
+    if ($("scanVideo").srcObject) { stopScanCamera(); setScanStatus(""); return; }
+    startBarcodeScan();
+  });
+  $("scanSnapBtn").addEventListener("click", () => {
+    const frame = grabFrame($("scanVideo"), 1280);
+    if (!frame) return;
+    stopScanCamera();
+    handleProductImage(frame);
+  });
+  $("scanPhotoBtn").addEventListener("click", () => $("scanFile").click());
+  $("scanFile").addEventListener("change", async e => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    stopScanCamera();
+    try {
+      const im = await fileToImage(file);
+      handleProductImage(toJpeg(im, im.naturalWidth, im.naturalHeight, 1280, 0.85));
+    } catch (err) { setScanError(err.message); }
+  });
+  $("barcodeLookupBtn").addEventListener("click", () => { stopScanCamera(); handleBarcode(cleanBarcode($("barcodeInput").value)); });
+  $("barcodeInput").addEventListener("keydown", e => {
+    if (e.key === "Enter") { e.preventDefault(); stopScanCamera(); handleBarcode(cleanBarcode($("barcodeInput").value)); }
+  });
+}
+
 function makeThumb(img) {
   return new Promise(resolve => {
     const el = new Image();
@@ -2310,6 +2735,7 @@ function showView(name) {
   if (!VIEW_TITLES[name]) name = "menu";
   if (name !== "live" && live.running) stopLive();
   if (name !== "photo" && $("photoVideo").srcObject) closePhotoCamera();
+  if (name !== "label" && $("scanVideo").srcObject) { stopScanCamera(); setScanStatus(""); }
   document.querySelectorAll("[data-view]").forEach(v => v.classList.toggle("hidden", v.id !== "view-" + name));
   $("backBtn").classList.toggle("hidden", name === "menu");
   document.querySelectorAll("[data-nav]").forEach(a => {
@@ -2393,6 +2819,7 @@ function init() {
   window.addEventListener("hashchange", () => showView(location.hash.slice(1)));
 
   initLabelView();
+  initScanView();
   initPhotoView();
   initLiveView();
   initProgramView();
@@ -2458,7 +2885,8 @@ async function runConfigCheck() {
     food: same(cfg.kinds.food.schema, FOOD_SCHEMA),
     live: same(cfg.kinds.live.schema, LIVE_SCHEMA),
     ask: same(cfg.kinds.ask.schema, ASK_SCHEMA),
-    menu: same(cfg.kinds.menu.schema, MENU_SCHEMA)
+    menu: same(cfg.kinds.menu.schema, MENU_SCHEMA),
+    product: same(cfg.kinds.product && cfg.kinds.product.schema, PRODUCT_SCHEMA)
   };
   const ok = Object.values(checks).every(Boolean);
   console[ok ? "log" : "error"]("ai-config.json " + (ok ? "güncel ✓" : "FARKLI ✗"), checks);
@@ -2505,7 +2933,25 @@ function runTests() {
     ["18 yaş altı kilo verme engellenir", validateProgramInput({ ...P_BASE, age: 16, goal: "lose" }) !== null, true],
     ["Zayıf VKİ'de kilo verme engellenir", validateProgramInput({ ...P_BASE, weight: 55, goal: "lose" }) !== null, true],
     ["Geçerli giriş kabul edilir", validateProgramInput(P_BASE), null],
-    ["Öğün kalorileri toplamı ≈ hedef", (() => { const p = calcProgram({ ...P_BASE, meals: 5 }, {}); return Math.abs(p.meals.reduce((s, m) => s + m.calories_kcal, 0) - p.targets.calories_kcal) <= 3; })(), true]
+    ["Öğün kalorileri toplamı ≈ hedef", (() => { const p = calcProgram({ ...P_BASE, meals: 5 }, {}); return Math.abs(p.meals.reduce((s, m) => s + m.calories_kcal, 0) - p.targets.calories_kcal) <= 3; })(), true],
+    ["Barkod: geçerli EAN-13", validBarcode("3017620422003"), true],
+    ["Barkod: yanlış kontrol basamağı", validBarcode("3017620422004"), false],
+    ["Barkod: geçerli EAN-8", validBarcode("96385074"), true],
+    ["Barkod: harf/eksik hane reddedilir", validBarcode("30176204"), false],
+    ["OFF: kJ → kcal", offToProduct("3017620422003", { product_name: "Nutella", brands: "Ferrero, Nutella", quantity: "400 g", allergens_tags: ["en:milk", "en:nuts", "en:soybeans"], traces_tags: ["en:gluten"], additives_tags: ["en:e322"], nutriscore_grade: "e", nova_group: 4, ingredients_text: "sugar, palm oil", nutriments: { "energy_100g": 2252, "sodium_100g": 0.04, "sugars_100g": 56.3, "saturated-fat_100g": 10.6 } }).per100.calories_kcal, 538],
+    ["OFF: sodyum → tuz", offToProduct("3017620422003", { product_name: "Nutella", brands: "Ferrero, Nutella", quantity: "400 g", allergens_tags: ["en:milk", "en:nuts", "en:soybeans"], traces_tags: ["en:gluten"], additives_tags: ["en:e322"], nutriscore_grade: "e", nova_group: 4, ingredients_text: "sugar, palm oil", nutriments: { "energy_100g": 2252, "sodium_100g": 0.04, "sugars_100g": 56.3, "saturated-fat_100g": 10.6 } }).per100.salt_g, 0.1],
+    ["OFF: alerjenler Türkçe", offToProduct("3017620422003", { product_name: "Nutella", brands: "Ferrero, Nutella", quantity: "400 g", allergens_tags: ["en:milk", "en:nuts", "en:soybeans"], traces_tags: ["en:gluten"], additives_tags: ["en:e322"], nutriscore_grade: "e", nova_group: 4, ingredients_text: "sugar, palm oil", nutriments: { "energy_100g": 2252, "sodium_100g": 0.04, "sugars_100g": 56.3, "saturated-fat_100g": 10.6 } }).allergens.join(","), "süt,sert kabuklu yemiş,soya"],
+    ["OFF: katkı kodu", offToProduct("3017620422003", { product_name: "Nutella", brands: "Ferrero, Nutella", quantity: "400 g", allergens_tags: ["en:milk", "en:nuts", "en:soybeans"], traces_tags: ["en:gluten"], additives_tags: ["en:e322"], nutriscore_grade: "e", nova_group: 4, ingredients_text: "sugar, palm oil", nutriments: { "energy_100g": 2252, "sodium_100g": 0.04, "sugars_100g": 56.3, "saturated-fat_100g": 10.6 } }).additives.join(","), "E322"],
+    ["OFF: dış görsel adresi reddedilir", offToProduct("1", { image_front_small_url: "https://kotu.example/x.jpg" }).image, ""],
+    ["Form: marka ada eklenir", productFormValues(offToProduct("3017620422003", { ...{ product_name: "Nutella", brands: "Ferrero, Nutella", quantity: "400 g", allergens_tags: ["en:milk", "en:nuts", "en:soybeans"], traces_tags: ["en:gluten"], additives_tags: ["en:e322"], nutriscore_grade: "e", nova_group: 4, ingredients_text: "sugar, palm oil", nutriments: { "energy_100g": 2252, "sodium_100g": 0.04, "sugars_100g": 56.3, "saturated-fat_100g": 10.6 } }, product_name: "Kakaolu Krema" })).name, "Ferrero Kakaolu Krema"],
+    ["Form: alerjen metni süt uyarısı verir", analyzeProduct({ name: "x", ingredients: productFormValues(offToProduct("3017620422003", { product_name: "Nutella", brands: "Ferrero, Nutella", quantity: "400 g", allergens_tags: ["en:milk", "en:nuts", "en:soybeans"], traces_tags: ["en:gluten"], additives_tags: ["en:e322"], nutriscore_grade: "e", nova_group: 4, ingredients_text: "sugar, palm oil", nutriments: { "energy_100g": 2252, "sodium_100g": 0.04, "sugars_100g": 56.3, "saturated-fat_100g": 10.6 } })).ingredients, sugar: null, salt: null, satFat: null }, { milk: true }).overall, "risk"],
+    ["Form: eser glüten de yakalanır", analyzeProduct({ name: "x", ingredients: productFormValues(offToProduct("3017620422003", { product_name: "Nutella", brands: "Ferrero, Nutella", quantity: "400 g", allergens_tags: ["en:milk", "en:nuts", "en:soybeans"], traces_tags: ["en:gluten"], additives_tags: ["en:e322"], nutriscore_grade: "e", nova_group: 4, ingredients_text: "sugar, palm oil", nutriments: { "energy_100g": 2252, "sodium_100g": 0.04, "sugars_100g": 56.3, "saturated-fat_100g": 10.6 } })).ingredients, sugar: null, salt: null, satFat: null }, { gluten: true }).overall, "risk"],
+    ["Form: şeker virgüllü dolar", productFormValues(offToProduct("3017620422003", { product_name: "Nutella", brands: "Ferrero, Nutella", quantity: "400 g", allergens_tags: ["en:milk", "en:nuts", "en:soybeans"], traces_tags: ["en:gluten"], additives_tags: ["en:e322"], nutriscore_grade: "e", nova_group: 4, ingredients_text: "sugar, palm oil", nutriments: { "energy_100g": 2252, "sodium_100g": 0.04, "sugars_100g": 56.3, "saturated-fat_100g": 10.6 } })).sugar, "56,3"],
+    ["YZ: geçersiz barkod atılır", aiToProduct({ barcode: "1234", per_100g: {}, allergens: [] }, null).barcode, ""],
+    ["Birleştirme: eksik değer YZ'den", mergeProducts(offToProduct("3017620422003", { product_name: "Nutella", brands: "Ferrero, Nutella", quantity: "400 g", allergens_tags: ["en:milk", "en:nuts", "en:soybeans"], traces_tags: ["en:gluten"], additives_tags: ["en:e322"], nutriscore_grade: "e", nova_group: 4, ingredients_text: "sugar, palm oil", nutriments: { "energy_100g": 2252, "sodium_100g": 0.04, "sugars_100g": 56.3, "saturated-fat_100g": 10.6 } }), { per100: { protein_g: 6 }, allergens: ["fındık"], ingredients: "", notes: "", image: "" }).per100.protein_g, 6],
+    ["YZ: 'okunamadı' içindekiler boş sayılır", aiToProduct({ ingredients_text: "Etikette içindekiler listesi okunamıyor; uydurulmadı", per_100g: {}, allergens: [] }, null).ingredients, ""],
+    ["YZ: gerçek içindekiler korunur", aiToProduct({ ingredients_text: "şeker, palm yağı, fındık", per_100g: {}, allergens: [] }, null).ingredients, "şeker, palm yağı, fındık"],
+    ["YZ: alerjen cümleleri ayıklanır", cleanAllergens(["Çilek yok görünüyor", "Fındık/hazelnut içeren krem alerjisi olan kişiler dikkatli olmalı", "Süt"]).join(","), "fındık,süt"]
   ];
   let pass = 0;
   for (const [name, got, want] of cases) {
