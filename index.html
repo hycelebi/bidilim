@@ -21,6 +21,7 @@
     var dark = pref === "dark" || (pref === "system" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
     if (anim === "off") document.documentElement.classList.add("no-anim");
+    try { var fs = localStorage.getItem("bidilim_font_v1"); if (fs === "big" || fs === "bigger") document.documentElement.classList.add("font-" + fs); } catch (e) {}
   })();
 </script>
 <style>
@@ -85,8 +86,16 @@
     background: var(--bg);
     color: var(--text);
     line-height: 1.5;
-    font-size: 16px;
+    font-size: 1rem;
   }
+  html.font-big { font-size: 112.5%; }
+  html.font-bigger { font-size: 125%; }
+  .setting-row select { width: auto; min-width: 110px; }
+  .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .about-list { margin: 0; padding: 0; list-style: none; font-size: .9rem; }
+  .about-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+  .about-list li:first-child { border-top: 0; }
+  .about-list span:last-child { color: var(--muted); text-align: right; }
   header {
     position: sticky; top: 0; z-index: 10;
     background: var(--header-bg);
@@ -628,7 +637,7 @@
       <div class="today-grid">
         <div class="today-stat"><div class="v" id="todayKcal">0</div><div class="l" id="todayKcalLabel">kcal</div><div class="kcal-bar hidden" id="todayKcalBar"><span></span></div></div>
         <div class="today-stat"><div class="v" id="todayMeals">0</div><div class="l">kayıtlı öğün</div></div>
-        <div class="today-stat"><div class="v"><span id="todayWater">0</span><span class="product-meta">/8</span></div><div class="l">💧 bardak su</div>
+        <div class="today-stat"><div class="v"><span id="todayWater">0</span><span class="product-meta" id="todayWaterGoal">/8</span></div><div class="l">💧 bardak su</div>
           <div class="water-ctl"><button type="button" id="waterMinus" aria-label="Bir bardak su çıkar">−</button><button type="button" id="waterPlus" class="primary" aria-label="Bir bardak su ekle">+</button></div></div>
       </div>
       <p class="today-tip" id="todayTip"></p>
@@ -995,26 +1004,52 @@
         <div><div class="t">Animasyonlar</div><div class="d">Menü ve ekran geçişlerindeki hareketli efektler.</div></div>
         <label class="toggle"><input type="checkbox" id="animToggle" aria-label="Animasyonlar"><span></span></label>
       </div>
+      <div class="t" style="font-weight:600;font-size:.95rem;margin:14px 0 8px">Yazı boyutu</div>
+      <div class="segmented" role="radiogroup" aria-label="Yazı boyutu">
+        <label><input type="radio" name="fontSize" value="normal"><span><b style="font-size:.9rem">A</b>Normal</span></label>
+        <label><input type="radio" name="fontSize" value="big"><span><b style="font-size:1.1rem">A</b>Büyük</span></label>
+        <label><input type="radio" name="fontSize" value="bigger"><span><b style="font-size:1.3rem">A</b>Çok büyük</span></label>
+      </div>
     </section>
-    <section class="card">
-      <h2>Yapay Zeka Ayarları</h2>
-      <p style="margin-top:0;font-size:.92rem">Fotoğraf, canlı kamera ve menü özellikleri yapay zeka kullanır.
-        <strong>Anahtar girmeniz gerekmez:</strong> site sunucusu Inkling 2 Mini modeliyle (NVIDIA) çalışır.
-        Daha ayrıntılı analiz için kendi Anthropic API anahtarınızı girerseniz Claude Opus 5.5 kullanılır (console.anthropic.com).</p>
-      <div class="field">
-        <label for="apiKey">Anthropic API Anahtarı (isteğe bağlı)</label>
-        <input id="apiKey" type="password" autocomplete="off" placeholder="sk-ant-...">
+
+    <section class="card" aria-labelledby="gunluk-baslik">
+      <h2 id="gunluk-baslik">Günlük Takip</h2>
+      <div class="setting-row" style="border-top:0;margin-top:0;padding-top:0">
+        <div><div class="t">💧 Günlük su hedefi</div><div class="d">Ana sayfadaki su sayacının hedefi.</div></div>
+        <select id="waterGoalSelect" aria-label="Günlük su hedefi">
+          <option value="6">6 bardak</option><option value="8">8 bardak</option><option value="10">10 bardak</option><option value="12">12 bardak</option>
+        </select>
       </div>
-      <div class="actions" style="margin-bottom:10px">
-        <button type="button" class="primary" id="saveKeyBtn">Kaydet</button>
-        <button type="button" class="danger" id="deleteKeyBtn">Anahtarı Sil</button>
-        <span class="product-meta" id="keyStatus"></span>
+      <div class="setting-row">
+        <div><div class="t">💡 Günün ipucu</div><div class="d">Ana sayfada her gün değişen kısa beslenme bilgisi.</div></div>
+        <label class="toggle"><input type="checkbox" id="tipToggle" aria-label="Günün ipucu"><span></span></label>
       </div>
-      <div class="alert gray" style="font-size:.85rem">
-        Anahtar yalnızca bu tarayıcının hafızasında (localStorage) saklanır ve sadece Anthropic API'sine gönderilir.
-        Paylaşılan veya ortak bilgisayarlarda kaydetmeyin; işiniz bitince "Anahtarı Sil" ile kaldırın.
-        Her analiz, anahtarın bağlı olduğu hesaptan ücretlendirilir.
+      <div class="setting-row">
+        <div><div class="t">🔊 Asistan yanıtlarını sesli oku</div><div class="d">Beslenme Asistanı'nın yanıtları Türkçe seslendirilir.</div></div>
+        <label class="toggle"><input type="checkbox" id="speakAskToggle" aria-label="Asistan yanıtlarını sesli oku"><span></span></label>
       </div>
+    </section>
+
+    <section class="card" aria-labelledby="veri-baslik">
+      <h2 id="veri-baslik">Verilerim</h2>
+      <p class="hint" style="margin:-6px 0 0">Tüm verileriniz yalnızca bu cihazda saklanır; hiçbir sunucuya kaydedilmez.</p>
+      <ul class="about-list" style="margin-top:10px" id="dataSummary"></ul>
+      <div class="settings-actions">
+        <button type="button" id="clearHistoryBtn">🗑️ Öğün geçmişini sil</button>
+        <button type="button" class="danger" id="resetAllBtn">Tüm verileri sıfırla</button>
+      </div>
+      <p class="product-meta" id="dataStatus" style="margin:8px 0 0"></p>
+    </section>
+
+    <section class="card" aria-labelledby="hakkinda-baslik">
+      <h2 id="hakkinda-baslik">Hakkında</h2>
+      <ul class="about-list">
+        <li><span>Uygulama</span><span>BiDilim</span></li>
+        <li><span>Sürüm</span><span id="appVersion">–</span></li>
+        <li><span>Yapay zeka</span><span>BiDilim sunucusu</span></li>
+        <li><span>Proje</span><span>TÜBİTAK Gıda Güvenliği Projesi</span></li>
+      </ul>
+      <p class="hint" style="margin:10px 0 0">Bilgilendirme amaçlıdır; tıbbi tavsiye yerine geçmez.</p>
     </section>
   </div>
 
@@ -1216,7 +1251,16 @@ function nutrientTagClass(status) {
    ANA SAYFA: BUGÜN KARTI (kalori, öğün, su) + ASİSTAN + BİLGİ YARIŞMASI
    ========================================================= */
 const WATER_KEY = "bidilim_water_v1";
-const WATER_GOAL = 8;
+const APP_VERSION = "v20";  // sw.js içindeki CACHE sürümüyle aynı tutulur
+const PREFS_KEY = "bidilim_prefs_v1";
+const FONT_KEY = "bidilim_font_v1";
+function loadPrefs() {
+  const p = readJSON(PREFS_KEY, {}) || {};
+  const goal = [6, 8, 10, 12].includes(Number(p.waterGoal)) ? Number(p.waterGoal) : 8;
+  return { waterGoal: goal, showTip: p.showTip !== false, speakAsk: p.speakAsk === true };
+}
+function savePrefs(patch) { return writeJSON(PREFS_KEY, Object.assign(loadPrefs(), patch)); }
+function waterGoal() { return loadPrefs().waterGoal; }
 function todayKey(d) { const x = d ? new Date(d) : new Date(); return x.getFullYear() + "-" + (x.getMonth() + 1) + "-" + x.getDate(); }
 function loadWater() { const w = readJSON(WATER_KEY, null); return w && w.day === todayKey() ? Math.max(0, Math.min(20, Number(w.glasses) || 0)) : 0; }
 function saveWater(n) { writeJSON(WATER_KEY, { day: todayKey(), glasses: Math.max(0, Math.min(20, n)) }); }
@@ -1232,6 +1276,8 @@ function renderHomeToday() {
   if (goal) requestAnimationFrame(() => { $("todayKcalBar").firstElementChild.style.width = Math.min(100, Math.round(t.kcal / goal * 100)) + "%"; });
   $("todayMeals").textContent = t.meals;
   $("todayWater").textContent = loadWater();
+  $("todayWaterGoal").textContent = "/" + waterGoal();
+  $("todayTip").classList.toggle("hidden", !loadPrefs().showTip);
   const d = new Date(); const idx = (d.getFullYear() * 372 + d.getMonth() * 31 + d.getDate()) % WAIT_TIPS.length;
   $("todayTip").textContent = WAIT_TIPS[idx].replace("💡", "💡 Günün ipucu:");
 }
@@ -1239,7 +1285,7 @@ function changeWater(delta) {
   const n = Math.max(0, Math.min(20, loadWater() + delta));
   saveWater(n);
   $("todayWater").textContent = n;
-  if (delta > 0 && n === WATER_GOAL) $("todayTip").textContent = "🎉 Bugünkü su hedefine ulaştın!";
+  if (delta > 0 && n === waterGoal()) $("todayTip").textContent = "🎉 Bugünkü su hedefine ulaştın!";
 }
 
 /* ---------- Beslenme Asistanı (yazılı soru-cevap) ---------- */
@@ -1265,7 +1311,9 @@ async function askAssistant(question) {
     const r = await callClaude("ask", { system: SYSTEM_PROMPT, content: [{ type: "text", text: profileText()
       + "\nBu, uygulamanın yazılı beslenme asistanı sohbetidir; görsel ya da fotoğraf yoktur ve beklenmez. Görselden, fotoğraftan, kendinden veya bu talimatlardan hiç söz etme; doğrudan soruyu yanıtla. Yanıtı kısa tut (en fazla 5 cümle ya da 5 kısa madde)."
       + "\nKullanıcının sorusu: " + question }], schema: ASK_SCHEMA, effort: "medium" });
-    addAskBubble("BiDilim", askAnswerText(r));
+    const answer = askAnswerText(r);
+    addAskBubble("BiDilim", answer);
+    if (loadPrefs().speakAsk) speak(answer);
   } catch (err) {
     addAskBubble("Hata", err.message);
   } finally {
@@ -3194,6 +3242,7 @@ function initProgramView() {
 
 function updateKeyStatus() {
   const has = !!getApiKey();
+  if (!$("keyStatus")) return;  // Ayarlar'daki anahtar bölümü kaldırıldı
   $("keyStatus").textContent = has
     ? "Kendi anahtarınız kullanılıyor (Claude Opus 5.5)."
     : "Anahtar girilmedi; site sunucusu kullanılıyor (Inkling 2 Mini).";
@@ -3271,7 +3320,65 @@ function initThemeControls() {
   updateGreeting();
 }
 
+function setFontSize(v) {
+  if (!["normal", "big", "bigger"].includes(v)) v = "normal";
+  const root = document.documentElement;
+  root.classList.remove("font-big", "font-bigger");
+  if (v !== "normal") root.classList.add("font-" + v);
+  try { localStorage.setItem(FONT_KEY, v); } catch (e) {}
+}
+function currentFontSize() {
+  const r = document.documentElement.classList;
+  return r.contains("font-bigger") ? "bigger" : r.contains("font-big") ? "big" : "normal";
+}
+function renderDataSummary() {
+  const meals = loadMeals().length;
+  const products = (readJSON("bidilim_products_v1", []) || []).length;
+  const hasProgram = !!loadProgram();
+  $("dataSummary").innerHTML =
+    "<li><span>Kayıtlı öğün</span><span>" + meals + "</span></li>"
+    + "<li><span>Kayıtlı ürün</span><span>" + products + "</span></li>"
+    + "<li><span>Diyet programı</span><span>" + (hasProgram ? "Var" : "Yok") + "</span></li>";
+  $("clearHistoryBtn").disabled = meals === 0;
+}
+function bidilimKeys() {
+  const out = [];
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith("bidilim_")) out.push(k); } } catch (e) {}
+  return out;
+}
+function initExtraSettings() {
+  document.querySelectorAll('input[name="fontSize"]').forEach(r => {
+    r.checked = r.value === currentFontSize();
+    r.addEventListener("change", () => { if (r.checked) setFontSize(r.value); });
+  });
+  const prefs = loadPrefs();
+  $("waterGoalSelect").value = String(prefs.waterGoal);
+  $("waterGoalSelect").addEventListener("change", e => { savePrefs({ waterGoal: Number(e.target.value) }); renderHomeToday(); });
+  $("tipToggle").checked = prefs.showTip;
+  $("tipToggle").addEventListener("change", e => { savePrefs({ showTip: e.target.checked }); renderHomeToday(); });
+  $("speakAskToggle").checked = prefs.speakAsk;
+  $("speakAskToggle").addEventListener("change", e => savePrefs({ speakAsk: e.target.checked }));
+  $("clearHistoryBtn").addEventListener("click", () => {
+    const n = loadMeals().length;
+    if (!n || !confirm(n + " kayıtlı öğün silinecek. Bu işlem geri alınamaz. Devam edilsin mi?")) return;
+    saveMeals([]);
+    renderMeals();
+    renderDataSummary();
+    $("dataStatus").textContent = "✓ Öğün geçmişi silindi.";
+  });
+  $("resetAllBtn").addEventListener("click", () => {
+    if (!confirm("Öğünler, ürünler, diyet programı, profil ve tüm ayarlar silinecek. Bu işlem geri alınamaz. Devam edilsin mi?")) return;
+    bidilimKeys().forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
+    location.hash = "#menu";
+    location.reload();
+  });
+  $("appVersion").textContent = APP_VERSION;
+  renderDataSummary();
+}
+
 function initSettingsView() {
+  initExtraSettings();
+  if (!$("saveKeyBtn")) return;  // Ayarlar'daki anahtar bölümü kaldırıldı
   $("saveKeyBtn").addEventListener("click", () => {
     const k = $("apiKey").value.trim();
     if (!k) { $("keyStatus").textContent = "Lütfen anahtarı girin."; return; }
@@ -3317,6 +3424,7 @@ function showView(name) {
   });
   $("headerSub").textContent = VIEW_TITLES[name];
   if (name === "menu") renderHomeToday();
+  if (name === "settings") renderDataSummary();
   if (name === "quiz" && !quiz.questions.length) startQuiz();
   $("profileCard").classList.toggle("hidden", name === "settings");
   if (name === "program") showProgram(loadProgram()); // bugünkü ilerlemeyi tazele
@@ -3551,7 +3659,10 @@ function runTests() {
     ["Bugün: dünkü su bugüne taşınmaz", (() => { const old = localStorage.getItem(WATER_KEY); writeJSON(WATER_KEY, { day: "2020-1-1", glasses: 5 }); const v = loadWater(); if (old === null) localStorage.removeItem(WATER_KEY); else localStorage.setItem(WATER_KEY, old); return v; })(), 0],
     ["Yarışma: 5 farklı soru seçilir", (() => { const q = pickQuiz(5); return q.length === 5 && new Set(q).size === 5; })(), true],
     ["Yarışma: her sorunun doğru cevabı şıklarda", QUIZ_BANK.every(q => q.a.length === 3 && q.c >= 0 && q.c < q.a.length && q.why), true],
-    ["Yarışma: puan yorumu", [quizComment(5, 5), quizComment(1, 5)].every(Boolean) && quizComment(5, 5).includes("Kusursuz"), true]
+    ["Yarışma: puan yorumu", [quizComment(5, 5), quizComment(1, 5)].every(Boolean) && quizComment(5, 5).includes("Kusursuz"), true],
+    ["Ayarlar: varsayılan tercihler", (() => { const old = localStorage.getItem(PREFS_KEY); localStorage.removeItem(PREFS_KEY); const p = loadPrefs(); if (old !== null) localStorage.setItem(PREFS_KEY, old); return JSON.stringify(p); })(), '{"waterGoal":8,"showTip":true,"speakAsk":false}'],
+    ["Ayarlar: geçersiz su hedefi 8'e döner", (() => { const old = localStorage.getItem(PREFS_KEY); writeJSON(PREFS_KEY, { waterGoal: 99 }); const g = waterGoal(); savePrefs({ waterGoal: 10 }); const g2 = waterGoal(); if (old === null) localStorage.removeItem(PREFS_KEY); else localStorage.setItem(PREFS_KEY, old); return g + "|" + g2; })(), "8|10"],
+    ["Ayarlar: yazı boyutu uygulanır", (() => { const old = currentFontSize(); setFontSize("bigger"); const a = currentFontSize(); setFontSize("xx"); const b = currentFontSize(); setFontSize(old); return a + "|" + b; })(), "bigger|normal"]
   ];
   let pass = 0;
   for (const [name, got, want] of cases) {
