@@ -5,7 +5,7 @@
     "url": "https://integrate.api.nvidia.com/v1/chat/completions",
     "effort": {
       "food": "low",
-      "live": "minimal",
+      "live": "low",
       "ask": "low",
       "menu": "low",
       "product": "low",
@@ -193,7 +193,7 @@
       }
     },
     "live": {
-      "effort": "low",
+      "effort": "medium",
       "max_tokens": 4000,
       "maxImages": 1,
       "schema": {

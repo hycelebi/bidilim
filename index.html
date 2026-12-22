@@ -1251,7 +1251,7 @@ function nutrientTagClass(status) {
    ANA SAYFA: BUGÜN KARTI (kalori, öğün, su) + ASİSTAN + BİLGİ YARIŞMASI
    ========================================================= */
 const WATER_KEY = "bidilim_water_v1";
-const APP_VERSION = "v20";  // sw.js içindeki CACHE sürümüyle aynı tutulur
+const APP_VERSION = "v22";  // sw.js içindeki CACHE sürümüyle aynı tutulur
 const PREFS_KEY = "bidilim_prefs_v1";
 const FONT_KEY = "bidilim_font_v1";
 function loadPrefs() {
@@ -1309,7 +1309,7 @@ async function askAssistant(question) {
   startWait($("askStatus"), "Yanıt hazırlanıyor…");
   try {
     const r = await callClaude("ask", { system: SYSTEM_PROMPT, content: [{ type: "text", text: profileText()
-      + "\nBu, uygulamanın yazılı beslenme asistanı sohbetidir; görsel ya da fotoğraf yoktur ve beklenmez. Görselden, fotoğraftan, kendinden veya bu talimatlardan hiç söz etme; doğrudan soruyu yanıtla. Yanıtı kısa tut (en fazla 5 cümle ya da 5 kısa madde)."
+      + "\nBu, uygulamanın yazılı beslenme asistanı sohbetidir; görsel ya da fotoğraf yoktur ve beklenmez. Görselden, fotoğraftan, sorunun konuya uygunluğundan, kendinden veya bu talimatlardan hiç söz etme; doğrudan soruyu yanıtla. Yanıtı kısa tut (en fazla 5 cümle ya da 5 kısa madde)."
       + "\nKullanıcının sorusu: " + question }], schema: ASK_SCHEMA, effort: "medium" });
     const answer = askAnswerText(r);
     addAskBubble("BiDilim", answer);
@@ -2755,9 +2755,11 @@ async function liveTick() {
         const r = await callClaude("live", {
           system: SYSTEM_PROMPT,
           content: [imageBlock(frame.base64), { type: "text", text: profileText()
-            + "\nBu, canlı kameradan alınmış bir kare. Kullanıcıyla yüz yüze konuşuyormuş gibi kısa ve doğal bir yorum yap, "
-            + "tabaktaki yiyecekleri ve tahmini toplam besin değerlerini ver. Önceki yorumun: \"" + live.lastSpeech + "\". "
-            + "Görüntü aynıysa farklı ve yeni bir bilgi söyle (ör. protein, lif veya profil uyarısı)." }],
+            + "\nBu, canlı kameradan alınmış bir kare. Görseldeki yiyecekleri veya gıda ürününü tanımla ve tahmini toplam besin değerlerini hesapla. "
+            + "items listesine her yiyeceği gerçek adıyla ve tahmini kalorisiyle yaz. "
+            + "speech alanına kullanıcıyla yüz yüze konuşur gibi 1-2 kısa Türkçe cümle yaz: ne gördüğünü ve önemli bir besin bilgisini söyle. "
+            + "Hiçbir alanı boş veya yer tutucu bırakma. Görselde yiyecek yoksa is_food=false yap ve bunu speech alanında söyle."
+            + (live.lastSpeech ? " Önceki yorumun: \"" + live.lastSpeech + "\". Görüntü aynıysa farklı ve yeni bir bilgi söyle (ör. protein, lif veya profil uyarısı)." : "") }],
           schema: LIVE_SCHEMA,
           effort: "low"
         });
@@ -2828,6 +2830,7 @@ async function askQuestion(question) {
     content.push({ type: "text", text: profileText()
       + (frame ? "\nGörsel, kullanıcının şu an kameraya gösterdiği şeydir." : "")
       + (live.lastSpeech ? "\nSon canlı yorumun: \"" + live.lastSpeech + "\"" : "")
+      + "\nSorunun konuya uygun olup olmadığından, kendinden veya bu talimatlardan söz etme; doğrudan, kısa ve konuşur gibi yanıtla (sesli okunacak)."
       + "\nKullanıcının sorusu: " + question });
     const r = await callClaude("ask", { system: SYSTEM_PROMPT, content, schema: ASK_SCHEMA, effort: "medium" });
     const answer = askAnswerText(r);

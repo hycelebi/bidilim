@@ -136,11 +136,14 @@ export default async (req, context) => {
   if (data?.stop_reason === "max_tokens") return json(502, { error: "Yanıt yarıda kesildi. Tekrar deneyin." });
 
   const text = (data?.content || []).filter(b => b.type === "text").map(b => b.text).join("");
-  try {
-    return json(200, { data: JSON.parse(text) });
-  } catch {
-    return json(502, { error: "Yapay zeka yanıtı okunamadı. Tekrar deneyin." });
+  let out;
+  try { out = JSON.parse(text); }
+  catch { return json(502, { error: "Yapay zeka yanıtı okunamadı. Tekrar deneyin." }); }
+  if (isHollow(body.kind, out)) {
+    console.error("Claude içi boş yanıt verdi:", body.kind, JSON.stringify(out).slice(0, 200));
+    return json(502, { error: "Yapay zeka görüntüyü yorumlayamadı. Tekrar deneyin." });
   }
+  return json(200, { data: out });
 };
 
 // ---------- NVIDIA (Inkling 2 Mini) ----------
@@ -169,6 +172,18 @@ export function fixEscapes(v) {
   if (Array.isArray(v)) return v.map(fixEscapes);
   if (v && typeof v === "object") { const o = {}; for (const k of Object.keys(v)) o[k] = fixEscapes(v[k]); return o; }
   return v;
+}
+
+// Model bazen görüntüye bakmadan şemayı yer tutucu değerlerle doldurur (ör. ad "x", tüm değerler 0, boş yorum).
+// Böyle "içi boş" bir yanıt kabul edilmez; sıradaki model (en sonda Claude) denenir.
+export function isHollow(kind, out) {
+  if (!out || typeof out !== "object") return true;
+  const names = Array.isArray(out.items) ? out.items.map(it => String(it?.name || "").trim()) : [];
+  const badName = names.some(n => n.length < 2);
+  if (kind === "live") return !String(out.speech || "").trim() || badName;
+  if (kind === "food") return out.is_food !== false && badName;
+  if (kind === "ask") return !String(out.answer || "").trim();
+  return false;
 }
 
 // NVIDIA'da sırayla denenecek modeller: ilki Inkling 2 Mini, hata verirse yedekler.
@@ -230,6 +245,11 @@ async function callNvidia(apiKey, kind, kindCfg, content) {
     if (choice?.finish_reason === "length") { last = { status: "length" }; continue; }
     try {
       const out = fixEscapes(extractJson(choice?.message?.content));
+      if (isHollow(kind, out)) {
+        console.error("NVIDIA içi boş yanıt verdi:", m.model, kind, JSON.stringify(out).slice(0, 200));
+        last = { status: "hollow" };
+        continue;
+      }
       if (i > 0) console.log("NVIDIA yedek model kullanıldı:", m.model);
       return json(200, { data: out });
     } catch {
@@ -238,6 +258,7 @@ async function callNvidia(apiKey, kind, kindCfg, content) {
     }
   }
   if (last?.status === "length") return json(502, { error: "Yanıt yarıda kesildi. Tekrar deneyin." });
+  if (last?.status === "hollow") return json(502, { error: "Yapay zeka görüntüyü yorumlayamadı. Tekrar deneyin." });
   if (last?.status === "json") return json(502, { error: "Yapay zeka yanıtı okunamadı. Tekrar deneyin." });
   if (last?.screening) return json(503, { error: "NVIDIA'nın fotoğraf güvenlik denetimi şu an geçici olarak çalışmıyor; fotoğraflı analiz yapılamıyor. Biraz sonra tekrar deneyin. Bu sırada barkod okutma ve elle etiket girişi çalışır." });
   if (last?.status === 422) return json(422, { error: "Görsel veya metin, yapay zeka hizmetinin içerik denetiminden geçemedi." });
