@@ -215,6 +215,38 @@
   .tile[data-go="live"]    { --c1: #ef4444; --c2: #8b5cf6; }
   .tile[data-go="label"]   { --c1: #0ea5e9; --c2: #14b8a6; }
   .tile[data-go="program"] { --c1: #22c55e; --c2: #84cc16; }
+  .tile[data-go="ask"]     { --c1: #6366f1; --c2: #06b6d4; }
+  .tile[data-go="quiz"]    { --c1: #eab308; --c2: #f97316; }
+  .tile:nth-child(5) { animation-delay: .33s; }
+  .tile:nth-child(6) { animation-delay: .40s; }
+  /* Ana sayfa: Bugün kartı */
+  .today { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; margin-bottom: 14px; box-shadow: var(--shadow); }
+  .today-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+  .today-head strong { font-size: .95rem; }
+  .today-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .today-stat { background: var(--gray-bg); border-radius: 12px; padding: 10px; text-align: center; min-width: 0; }
+  .today-stat .v { font-weight: 800; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+  .today-stat .l { font-size: .72rem; color: var(--muted); }
+  .water-ctl { display: flex; justify-content: center; align-items: center; gap: 6px; margin-top: 4px; }
+  .water-ctl button { width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%; font-weight: 800; line-height: 1; }
+  .today-tip { margin: 10px 0 0; font-size: .82rem; color: var(--muted); }
+  .kcal-bar { height: 4px; border-radius: 4px; background: var(--border); margin-top: 6px; overflow: hidden; }
+  .kcal-bar span { display: block; height: 100%; background: linear-gradient(90deg, #22c55e, #f97316); width: 0; transition: width .8s; }
+  /* Asistan */
+  .ask-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .ask-chips button { font-size: .8rem; padding: 6px 10px; min-height: 0; border-radius: 999px; }
+  .ask-log { display: flex; flex-direction: column; gap: 0; margin-bottom: 12px; max-height: 55vh; overflow-y: auto; }
+  .ask-row { display: flex; gap: 8px; }
+  .ask-row input { flex: 1; min-width: 0; }
+  /* Bilgi yarışması */
+  .quiz-q { font-size: 1.05rem; font-weight: 700; margin: 6px 0 12px; }
+  .quiz-opts { display: grid; gap: 8px; }
+  .quiz-opts button { text-align: left; justify-content: flex-start; }
+  .quiz-opts button.right { background: var(--green-bg); color: var(--green); border-color: var(--green-border); }
+  .quiz-opts button.wrong { background: var(--red-bg); color: var(--red); border-color: var(--red-border); }
+  .quiz-progress { display: flex; gap: 4px; margin-bottom: 8px; }
+  .quiz-progress span { flex: 1; height: 4px; border-radius: 4px; background: var(--border); }
+  .quiz-progress span.done { background: var(--accent); }
   .tile:nth-child(1) { animation-delay: .05s; }
   .tile:nth-child(2) { animation-delay: .12s; }
   .tile:nth-child(3) { animation-delay: .19s; }
@@ -367,7 +399,7 @@
       align-items: start;
     }
     .col-sticky { position: sticky; top: 76px; }
-    .menu-grid { grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    .menu-grid { grid-template-columns: repeat(3, 1fr); gap: 16px; }
     .tile { min-height: 200px; padding: 22px; }
     .tile .icon { font-size: 1.9rem; width: 60px; height: 60px; margin-bottom: 6px; }
     .theme-toggle { margin-left: 8px; }
@@ -591,6 +623,16 @@
       <p class="hero-sub">Fotoğraf çek, etiketi okut ya da programını oluştur; gerisini yapay zeka halletsin.</p>
       <div class="hero-chips"><span>🤖 Yapay zeka</span><span>🔬 Bilimsel eşikler</span><span>📱 Telefona yüklenir</span></div>
     </section>
+    <section class="today" id="homeToday" aria-labelledby="today-title">
+      <div class="today-head"><strong id="today-title">📅 Bugün</strong><span class="product-meta" id="todayDate"></span></div>
+      <div class="today-grid">
+        <div class="today-stat"><div class="v" id="todayKcal">0</div><div class="l" id="todayKcalLabel">kcal</div><div class="kcal-bar hidden" id="todayKcalBar"><span></span></div></div>
+        <div class="today-stat"><div class="v" id="todayMeals">0</div><div class="l">kayıtlı öğün</div></div>
+        <div class="today-stat"><div class="v"><span id="todayWater">0</span><span class="product-meta">/8</span></div><div class="l">💧 bardak su</div>
+          <div class="water-ctl"><button type="button" id="waterMinus" aria-label="Bir bardak su çıkar">−</button><button type="button" id="waterPlus" class="primary" aria-label="Bir bardak su ekle">+</button></div></div>
+      </div>
+      <p class="today-tip" id="todayTip"></p>
+    </section>
     <div class="menu-grid">
       <button type="button" class="tile" data-go="photo">
         <span class="icon">📷</span>
@@ -614,6 +656,18 @@
         <span class="icon">🥗</span>
         <span class="tile-text"><strong>Diyet / Protein Programı</strong>
         <span class="desc">Kişisel kalori ve makro hedefi, sporcular için yüksek proteinli program, günlük takip.</span></span>
+        <span class="go" aria-hidden="true">→</span>
+      </button>
+      <button type="button" class="tile" data-go="ask">
+        <span class="icon">💬</span>
+        <span class="tile-text"><strong>Beslenme Asistanı</strong>
+        <span class="desc">Aklına takılan beslenme sorusunu yaz; yapay zeka profiline göre kısa ve net yanıtlasın.</span></span>
+        <span class="go" aria-hidden="true">→</span>
+      </button>
+      <button type="button" class="tile" data-go="quiz">
+        <span class="icon">🧠</span>
+        <span class="tile-text"><strong>Bilgi Yarışması</strong>
+        <span class="desc">5 soruluk kısa test: etiket, alerjen ve beslenme bilgini sına.</span></span>
         <span class="go" aria-hidden="true">→</span>
       </button>
     </div>
@@ -900,6 +954,34 @@
   </div>
 
   <!-- ============ AYARLAR ============ -->
+  <!-- ============ BESLENME ASİSTANI ============ -->
+  <div id="view-ask" data-view class="hidden narrow">
+    <section class="card" aria-labelledby="asistan-baslik">
+      <h2 id="asistan-baslik">💬 Beslenme Asistanı</h2>
+      <p class="hint" style="margin:-6px 0 12px">Yemek, beslenme ve gıda güvenliğiyle ilgili sorunu yaz. Yanıtlar profilindeki alerji ve hassasiyetlere göre verilir; tıbbi tavsiye yerine geçmez.</p>
+      <div class="ask-chips" id="askChips">
+        <button type="button">Kahvaltıda ne yemeliyim?</button>
+        <button type="button">Akşam için hafif bir yemek öner</button>
+        <button type="button">Antrenmandan sonra ne yemeliyim?</button>
+        <button type="button">Şekeri azaltmak için ne yapabilirim?</button>
+      </div>
+      <div class="ask-log" id="askLog" aria-live="polite"></div>
+      <form class="ask-row" id="chatForm">
+        <input id="chatInput" type="text" maxlength="300" placeholder="Sorunu yaz…" autocomplete="off" aria-label="Sorunuz">
+        <button type="submit" class="primary" id="askSend">Sor</button>
+      </form>
+      <p class="product-meta" id="askStatus" style="margin:8px 0 0"></p>
+    </section>
+  </div>
+
+  <!-- ============ BİLGİ YARIŞMASI ============ -->
+  <div id="view-quiz" data-view class="hidden narrow">
+    <section class="card" aria-labelledby="quiz-baslik">
+      <h2 id="quiz-baslik">🧠 Bilgi Yarışması</h2>
+      <div id="quizBody" aria-live="polite"></div>
+    </section>
+  </div>
+
   <div id="view-settings" data-view class="hidden narrow">
     <section class="card" aria-labelledby="gorunum-baslik">
       <h2 id="gorunum-baslik">Görünüm</h2>
@@ -1128,6 +1210,147 @@ function currentProfile() {
 
 function nutrientTagClass(status) {
   return { "high-critical": "red", high: "orange", ok: "green", none: "gray" }[status];
+}
+
+/* =========================================================
+   ANA SAYFA: BUGÜN KARTI (kalori, öğün, su) + ASİSTAN + BİLGİ YARIŞMASI
+   ========================================================= */
+const WATER_KEY = "bidilim_water_v1";
+const WATER_GOAL = 8;
+function todayKey(d) { const x = d ? new Date(d) : new Date(); return x.getFullYear() + "-" + (x.getMonth() + 1) + "-" + x.getDate(); }
+function loadWater() { const w = readJSON(WATER_KEY, null); return w && w.day === todayKey() ? Math.max(0, Math.min(20, Number(w.glasses) || 0)) : 0; }
+function saveWater(n) { writeJSON(WATER_KEY, { day: todayKey(), glasses: Math.max(0, Math.min(20, n)) }); }
+function renderHomeToday() {
+  const sum = todayTotals(loadMeals().filter(Boolean));  // Program ekranıyla aynı hesap
+  const t = { meals: sum.count, kcal: Math.round(sum.calories_kcal) };
+  const p = loadProgram();
+  const goal = p && p.targets && Number(p.targets.calories_kcal);
+  $("todayDate").textContent = new Date().toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" });
+  $("todayKcal").textContent = fmtNum(t.kcal, 0);
+  $("todayKcalLabel").textContent = goal ? "/ " + fmtNum(goal, 0) + " kcal hedef" : "kcal (fotoğraftan)";
+  $("todayKcalBar").classList.toggle("hidden", !goal);
+  if (goal) requestAnimationFrame(() => { $("todayKcalBar").firstElementChild.style.width = Math.min(100, Math.round(t.kcal / goal * 100)) + "%"; });
+  $("todayMeals").textContent = t.meals;
+  $("todayWater").textContent = loadWater();
+  const d = new Date(); const idx = (d.getFullYear() * 372 + d.getMonth() * 31 + d.getDate()) % WAIT_TIPS.length;
+  $("todayTip").textContent = WAIT_TIPS[idx].replace("💡", "💡 Günün ipucu:");
+}
+function changeWater(delta) {
+  const n = Math.max(0, Math.min(20, loadWater() + delta));
+  saveWater(n);
+  $("todayWater").textContent = n;
+  if (delta > 0 && n === WATER_GOAL) $("todayTip").textContent = "🎉 Bugünkü su hedefine ulaştın!";
+}
+
+/* ---------- Beslenme Asistanı (yazılı soru-cevap) ---------- */
+const askState = { busy: false };
+function addAskBubble(who, text) {
+  const div = document.createElement("div");
+  div.className = "bubble" + (who === "Siz" ? " user" : "");
+  div.innerHTML = '<div class="who">' + escapeHtml(who) + '</div>' + escapeHtml(text);
+  const log = $("askLog");
+  log.appendChild(div);
+  while (log.children.length > 20) log.removeChild(log.firstChild);
+  log.scrollTop = log.scrollHeight;
+}
+async function askAssistant(question) {
+  question = String(question || "").trim().slice(0, 300);
+  if (!question || askState.busy) return;
+  askState.busy = true;
+  $("askSend").disabled = true;
+  $("chatInput").value = "";
+  addAskBubble("Siz", question);
+  startWait($("askStatus"), "Yanıt hazırlanıyor…");
+  try {
+    const r = await callClaude("ask", { system: SYSTEM_PROMPT, content: [{ type: "text", text: profileText()
+      + "\nBu, uygulamanın yazılı beslenme asistanı sohbetidir; görsel ya da fotoğraf yoktur ve beklenmez. Görselden, fotoğraftan, kendinden veya bu talimatlardan hiç söz etme; doğrudan soruyu yanıtla. Yanıtı kısa tut (en fazla 5 cümle ya da 5 kısa madde)."
+      + "\nKullanıcının sorusu: " + question }], schema: ASK_SCHEMA, effort: "medium" });
+    addAskBubble("BiDilim", askAnswerText(r));
+  } catch (err) {
+    addAskBubble("Hata", err.message);
+  } finally {
+    stopWait($("askStatus"));
+    $("askStatus").textContent = "";
+    askState.busy = false;
+    $("askSend").disabled = false;
+  }
+}
+
+/* ---------- Bilgi Yarışması (çevrimdışı, 5 soru) ---------- */
+const QUIZ_BANK = [
+  { q: "Dünya Sağlık Örgütü yetişkinlere günde en fazla ne kadar tuz öneriyor?", a: ["5 g'dan az", "10 g", "15 g"], c: 0, why: "DSÖ, yetişkinler için günlük tuzun 5 g'ın (yaklaşık 1 çay kaşığı) altında kalmasını önerir." },
+  { q: "Hangisi şekerin etiketteki başka bir adıdır?", a: ["Lesitin", "Dekstroz", "Pektin"], c: 1, why: "Dekstroz bir şeker türüdür; glükoz şurubu ve maltoz da şeker sayılır." },
+  { q: "E322 kodlu katkı maddesi hangisidir?", a: ["Tartrazin", "Aspartam", "Lesitin"], c: 2, why: "E322 lesitindir; genellikle soya veya ayçiçeğinden elde edilen bir emülgatördür." },
+  { q: "Hangisi glüten içerir?", a: ["Buğday", "Pirinç", "Mısır"], c: 0, why: "Buğday, arpa ve çavdar glüten içerir; pirinç ve mısır içermez." },
+  { q: "Laktoz hangi besinde doğal olarak bulunur?", a: ["Zeytinyağı", "Süt", "Elma"], c: 1, why: "Laktoz sütün doğal şekeridir; laktoz intoleransı olanlar süt ürünlerinde dikkatli olmalıdır." },
+  { q: "1 gram protein yaklaşık kaç kalori verir?", a: ["4 kcal", "9 kcal", "7 kcal"], c: 0, why: "Protein ve karbonhidrat gram başına ~4 kcal, yağ ~9 kcal verir." },
+  { q: "1 gram yağ yaklaşık kaç kalori verir?", a: ["4 kcal", "2 kcal", "9 kcal"], c: 2, why: "Yağ, gram başına ~9 kcal ile en yoğun enerji kaynağıdır." },
+  { q: "Etiketteki içindekiler listesi nasıl sıralanır?", a: ["Alfabetik", "Miktarı en çok olandan en aza", "Rastgele"], c: 1, why: "İlk sıradaki malzeme üründe en çok bulunan malzemedir." },
+  { q: "Hangisi liften en zengindir?", a: ["Beyaz ekmek", "Pirinç pilavı", "Mercimek"], c: 2, why: "Baklagiller (mercimek, nohut, fasulye) lif ve bitkisel protein açısından zengindir." },
+  { q: "\"Eser miktarda içerebilir\" uyarısı ne anlama gelir?", a: ["Üretimde bulaşma olabilir", "Tarifte bolca bulunur", "O maddeden arındırılmıştır"], c: 0, why: "Aynı tesiste üretim nedeniyle çapraz bulaşma olabileceğini belirtir; ciddi alerjisi olanlar için önemlidir." },
+  { q: "DSÖ'ye göre serbest şeker, günlük enerjinin en fazla yüzde kaçı olmalı?", a: ["%10", "%30", "%50"], c: 0, why: "DSÖ %10'un altını önerir; %5'in altı ek fayda sağlar." },
+  { q: "Tartrazin (E102) ne tür bir katkı maddesidir?", a: ["Koruyucu", "Renklendirici", "Tatlandırıcı"], c: 1, why: "Tartrazin sarı renk veren bir boyadır; bazı kişilerde hassasiyet yapabilir." }
+];
+const QUIZ_LEN = 5;
+const quiz = { questions: [], i: 0, score: 0, answered: false };
+function pickQuiz(n, rnd) {
+  const r = rnd || Math.random, idx = QUIZ_BANK.map((_, i) => i);
+  for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+  return idx.slice(0, n).map(i => QUIZ_BANK[i]);
+}
+function quizComment(score, total) {
+  if (score === total) return "🏆 Kusursuz! Etiketleri senden iyi okuyan yok.";
+  if (score >= total - 1) return "🎉 Harika! Neredeyse hepsini bildin.";
+  if (score >= Math.ceil(total / 2)) return "👍 Fena değil! Birkaç küçük bilgiyle tam puan senin.";
+  return "📚 Öğrenmek için güzel bir başlangıç; bir tur daha?";
+}
+function startQuiz() { quiz.questions = pickQuiz(QUIZ_LEN); quiz.i = 0; quiz.score = 0; renderQuiz(); }
+function renderQuiz() {
+  const body = $("quizBody");
+  const total = quiz.questions.length;
+  if (quiz.i >= total) {
+    body.innerHTML = '<div class="score-wrap"><div class="score-ring" data-score="' + Math.round(quiz.score / total * 100) + '" style="--c:var(--accent)">'
+      + '<span class="score-in">' + quiz.score + '/' + total + '</span></div><div><strong>' + escapeHtml(quizComment(quiz.score, total)) + '</strong>'
+      + '<span class="product-meta">Doğru cevap: ' + quiz.score + ' / ' + total + '</span></div></div>'
+      + '<div class="actions"><button type="button" class="primary" id="quizRestart">🔄 Tekrar Oyna</button><button type="button" data-go-menu>Ana Sayfa</button></div>';
+    animateScore(body);
+    return;
+  }
+  const q = quiz.questions[quiz.i];
+  quiz.answered = false;
+  body.innerHTML = '<div class="quiz-progress">' + quiz.questions.map((_, k) => '<span class="' + (k < quiz.i ? "done" : "") + '"></span>').join("") + '</div>'
+    + '<span class="product-meta">Soru ' + (quiz.i + 1) + ' / ' + total + '</span>'
+    + '<p class="quiz-q">' + escapeHtml(q.q) + '</p>'
+    + '<div class="quiz-opts">' + q.a.map((t, k) => '<button type="button" data-opt="' + k + '">' + escapeHtml(t) + '</button>').join("") + '</div>'
+    + '<div id="quizFeedback"></div>';
+}
+function answerQuiz(k) {
+  if (quiz.answered || quiz.i >= quiz.questions.length) return;
+  quiz.answered = true;
+  const q = quiz.questions[quiz.i], ok = k === q.c;
+  if (ok) quiz.score++;
+  document.querySelectorAll("#quizBody [data-opt]").forEach(b => {
+    const n = Number(b.dataset.opt);
+    b.disabled = true;
+    if (n === q.c) b.classList.add("right"); else if (n === k) b.classList.add("wrong");
+  });
+  $("quizFeedback").innerHTML = '<div class="alert ' + (ok ? "green" : "red") + '" style="margin-top:12px">' + (ok ? "✓ Doğru! " : "✗ Yanlış. ") + escapeHtml(q.why) + '</div>'
+    + '<div class="actions"><button type="button" class="primary" id="quizNext">' + (quiz.i + 1 < quiz.questions.length ? "Sonraki Soru →" : "Sonucu Gör") + '</button></div>';
+}
+function initHomeExtras() {
+  $("waterPlus").addEventListener("click", () => changeWater(1));
+  $("waterMinus").addEventListener("click", () => changeWater(-1));
+  $("askChips").addEventListener("click", e => { if (e.target.tagName === "BUTTON") askAssistant(e.target.textContent); });
+  $("chatForm").addEventListener("submit", e => { e.preventDefault(); askAssistant($("chatInput").value); });
+  $("quizBody").addEventListener("click", e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.opt !== undefined) answerQuiz(Number(b.dataset.opt));
+    else if (b.id === "quizNext") { quiz.i++; renderQuiz(); }
+    else if (b.id === "quizRestart") startQuiz();
+    else if (b.hasAttribute("data-go-menu")) location.hash = "#menu";
+  });
+  renderHomeToday();
 }
 
 /* ---------- BiDilim Puanı (0-100): kural tabanlı sonuçtan basit, açıklanabilir puan ---------- */
@@ -3075,6 +3298,8 @@ const VIEW_TITLES = {
   live: "Canlı Kamera Asistanı",
   label: "Etiket Analizi (kural tabanlı)",
   program: "Diyet / Protein Programı",
+  ask: "Beslenme Asistanı",
+  quiz: "Bilgi Yarışması",
   settings: "Ayarlar"
 };
 
@@ -3091,6 +3316,8 @@ function showView(name) {
     if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
   $("headerSub").textContent = VIEW_TITLES[name];
+  if (name === "menu") renderHomeToday();
+  if (name === "quiz" && !quiz.questions.length) startQuiz();
   $("profileCard").classList.toggle("hidden", name === "settings");
   if (name === "program") showProgram(loadProgram()); // bugünkü ilerlemeyi tazele
   if (name === "menu") updateGreeting();
@@ -3172,6 +3399,7 @@ function init() {
   initProgramView();
   initSettingsView();
   initThemeControls();
+  initHomeExtras();
   showView(location.hash.slice(1) || "menu");
 }
 
@@ -3318,7 +3546,12 @@ function runTests() {
     ["Puan: halka HTML'i değeri taşır", scoreHtml(analyzeProduct({ name: "x", ingredients: "su", sugar: 0, salt: 0, satFat: 0 }, {})).includes('data-score="100"'), true],
     ["Paylaş: etiket metni puan içerir", labelShareText(analyzeProduct({ name: "Gofret", ingredients: "şeker", sugar: 40, salt: null, satFat: null }, {})).includes("BiDilim Puanı: 88/100"), true],
     ["Paylaş: yemek metni kalori içerir", foodShareText({ dish_name: "Salata", totals: { calories_kcal: 140, protein_g: 3, fat_g: 10, carbs_g: 11 } }).includes("140 kcal"), true],
-    ["Bekleme: zamanlayıcı başlar ve durur", (() => { const el = document.createElement("p"); document.body.appendChild(el); startWait(el, "x"); const on = !!el._waitTimer; stopWait(el); const off = !el._waitTimer; el.remove(); return on && off; })(), true]
+    ["Bekleme: zamanlayıcı başlar ve durur", (() => { const el = document.createElement("p"); document.body.appendChild(el); startWait(el, "x"); const on = !!el._waitTimer; stopWait(el); const off = !el._waitTimer; el.remove(); return on && off; })(), true],
+    ["Bugün: su sayacı 0-20 arasında kalır", (() => { const old = localStorage.getItem(WATER_KEY); saveWater(25); const a = loadWater(); saveWater(-3); const b = loadWater(); if (old === null) localStorage.removeItem(WATER_KEY); else localStorage.setItem(WATER_KEY, old); return a + "|" + b; })(), "20|0"],
+    ["Bugün: dünkü su bugüne taşınmaz", (() => { const old = localStorage.getItem(WATER_KEY); writeJSON(WATER_KEY, { day: "2020-1-1", glasses: 5 }); const v = loadWater(); if (old === null) localStorage.removeItem(WATER_KEY); else localStorage.setItem(WATER_KEY, old); return v; })(), 0],
+    ["Yarışma: 5 farklı soru seçilir", (() => { const q = pickQuiz(5); return q.length === 5 && new Set(q).size === 5; })(), true],
+    ["Yarışma: her sorunun doğru cevabı şıklarda", QUIZ_BANK.every(q => q.a.length === 3 && q.c >= 0 && q.c < q.a.length && q.why), true],
+    ["Yarışma: puan yorumu", [quizComment(5, 5), quizComment(1, 5)].every(Boolean) && quizComment(5, 5).includes("Kusursuz"), true]
   ];
   let pass = 0;
   for (const [name, got, want] of cases) {
