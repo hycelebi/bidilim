@@ -511,6 +511,21 @@
   .per100 td:last-child { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
   .per100 tr:last-child td { border-bottom: none; }
 
+  /* BiDilim Puanı halkası */
+  @property --p { syntax: "<number>"; inherits: false; initial-value: 0; }
+  .score-wrap { display: flex; align-items: center; gap: 14px; margin: 8px 0 14px; padding: 12px 14px; border-radius: 14px;
+    background: var(--gray-bg); border: 1px solid var(--border); }
+  .score-ring { --p: 0; --c: var(--green); width: 66px; height: 66px; flex: none; border-radius: 50%; display: grid; place-items: center;
+    background: conic-gradient(var(--c) calc(var(--p) * 1%), var(--border) 0); transition: --p 1s cubic-bezier(.2,.8,.2,1); }
+  .score-in { width: 52px; height: 52px; border-radius: 50%; background: var(--card); display: grid; place-items: center;
+    font-weight: 800; font-size: 1.15rem; color: var(--c); font-variant-numeric: tabular-nums; }
+  .score-wrap strong { display: block; font-size: .95rem; }
+  /* Bekleme: süre ve ipucu */
+  .wait-sec { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 4px; }
+  .wait-tip { display: block; margin-top: 6px; font-size: .8rem; color: var(--muted); transition: opacity .35s; }
+  .wait-tip.fade { opacity: 0; }
+  .share-row { margin-top: 12px; }
+
   /* Doğal alternatif tarif */
   .alt-box { margin-top: 14px; padding: 14px; border-radius: 14px; border: 1px dashed var(--green-border);
     background: var(--green-bg); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
@@ -1115,6 +1130,101 @@ function nutrientTagClass(status) {
   return { "high-critical": "red", high: "orange", ok: "green", none: "gray" }[status];
 }
 
+/* ---------- BiDilim Puanı (0-100): kural tabanlı sonuçtan basit, açıklanabilir puan ---------- */
+function productScore(a) {
+  let s = 100;
+  for (const al of a.allergens || []) if (al.found && al.found.length) s -= 40;
+  for (const n of a.nutrients || []) {
+    if (n.status === "high-critical") s -= 20;
+    else if (n.status === "high") s -= 12;
+  }
+  s -= Math.min(4 * (a.additives || []).length, 15);
+  return Math.max(0, Math.min(100, Math.round(s)));
+}
+function scoreInfo(s) {
+  if (s >= 75) return { label: "İyi seçim", color: "var(--green)" };
+  if (s >= 45) return { label: "Ölçülü tüket", color: "var(--orange)" };
+  return { label: "Dikkat", color: "var(--red)" };
+}
+function scoreHtml(a) {
+  const s = productScore(a), info = scoreInfo(s), n = productIssues(a).length;
+  return '<div class="score-wrap"><div class="score-ring" data-score="' + s + '" style="--c:' + info.color + '">'
+    + '<span class="score-in">' + s + '</span></div><div><strong>BiDilim Puanı: ' + info.label + '</strong>'
+    + '<span class="product-meta">' + (n ? n + " dikkat noktası bulundu (profiline göre)." : "Profiline göre bir sorun bulunmadı.") + '</span></div></div>';
+}
+// Halkayı 0'dan puana kadar doldurur (hareket azaltma açıksa doğrudan gösterir).
+function animateScore(root) {
+  root.querySelectorAll(".score-ring[data-score]").forEach(el => {
+    const s = Number(el.dataset.score);
+    if (reduceMotion()) { el.style.transition = "none"; el.style.setProperty("--p", s); return; }
+    requestAnimationFrame(() => requestAnimationFrame(() => el.style.setProperty("--p", s)));
+    const num = el.querySelector(".score-in"), t0 = performance.now();
+    const step = now => { const k = Math.min(1, (now - t0) / 1000); num.textContent = Math.round(s * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  });
+}
+
+/* ---------- Bekleme göstergesi: geçen süre + kısa beslenme ipuçları ---------- */
+const WAIT_TIPS = [
+  "💡 Etikette içindekiler, miktarı en çok olandan en aza doğru sıralanır.",
+  "💡 100 g'da 15 g'dan fazla şeker \"yüksek şeker\" sayılır.",
+  "💡 Günlük tuz önerisi yetişkinler için 5 g'ın altıdır.",
+  "💡 \"Glükoz şurubu\", \"dekstroz\", \"maltoz\" da şekerin farklı adlarıdır.",
+  "💡 Lifli yiyecekler (sebze, baklagil, tam tahıl) daha uzun tok tutar.",
+  "💡 \"Eser miktarda içerebilir\" uyarısı alerjisi olanlar için önemlidir.",
+  "💡 Su içmek bazen açlık sanılan susuzluğu giderir.",
+  "💡 Tabağın yarısını sebzeyle doldurmak kolay bir denge kuralıdır."
+];
+function startWait(el, text) {
+  stopWait(el);
+  const t0 = Date.now();
+  let tipIdx = Math.floor(Math.random() * WAIT_TIPS.length);
+  el.innerHTML = '<span class="spinner"></span>' + escapeHtml(text || "") + '<span class="wait-sec"></span><span class="wait-tip"></span>';
+  const sec = el.querySelector(".wait-sec"), tip = el.querySelector(".wait-tip");
+  el._waitTimer = setInterval(() => {
+    if (!el.isConnected) return stopWait(el);
+    const s = Math.round((Date.now() - t0) / 1000);
+    sec.textContent = s >= 3 ? "(" + s + " sn)" : "";
+    if (s === 4 || (s > 4 && (s - 4) % 7 === 0)) {
+      tip.classList.add("fade");
+      setTimeout(() => { tip.textContent = WAIT_TIPS[tipIdx++ % WAIT_TIPS.length]; tip.classList.remove("fade"); }, 300);
+    }
+  }, 1000);
+}
+function stopWait(el) { if (el && el._waitTimer) { clearInterval(el._waitTimer); el._waitTimer = null; } }
+
+/* ---------- Paylaş: telefonun paylaşım menüsü, yoksa panoya kopyala ---------- */
+const shareState = {};
+function labelShareText(a) {
+  const s = productScore(a), issues = productIssues(a);
+  return "🏷️ " + a.name + "\nBiDilim Puanı: " + s + "/100 (" + scoreInfo(s).label + ")"
+    + (issues.length ? "\n" + issues.map(x => "• " + x).join("\n") : "\n✓ Profiline göre sorun bulunmadı.")
+    + "\n\nBiDilim ile analiz edildi.";
+}
+function foodShareText(f) {
+  const t = f.totals || {};
+  return "🍽️ " + (f.dish_name || "Yemek") + "\n"
+    + fmtNum(t.calories_kcal, 0) + " kcal · " + fmtNum(t.protein_g) + " g protein · " + fmtNum(t.fat_g) + " g yağ · " + fmtNum(t.carbs_g) + " g karbonhidrat"
+    + ((f.allergen_warnings || []).length ? "\n⚠ " + f.allergen_warnings.join("; ") : "")
+    + "\n\nBiDilim ile fotoğraftan analiz edildi.";
+}
+function shareButtonHtml(key) {
+  return '<div class="actions share-row"><button type="button" data-share="' + key + '">📤 Sonucu Paylaş</button></div>';
+}
+async function shareResult(btn) {
+  const item = shareState[btn.dataset.share];
+  if (!item) return;
+  const url = location.origin + location.pathname;
+  const old = btn.textContent;
+  const flash = msg => { btn.textContent = msg; setTimeout(() => { btn.textContent = old; }, 2000); };
+  if (navigator.share) {
+    try { await navigator.share({ title: item.title, text: item.text, url }); return; }
+    catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  try { await navigator.clipboard.writeText(item.text + "\n" + url); flash("✓ Panoya kopyalandı"); }
+  catch { flash("Paylaşılamadı"); }
+}
+
 function renderAnalysis(a, compact) {
   let html = '<div class="section-title">Alerjen Taraması</div>';
   if (a.allergens.length === 0) {
@@ -1205,8 +1315,12 @@ function handleSubmit(e) {
   const result = analyzeProduct({ name, ingredients, sugar, salt, satFat }, currentProfile());
   $("resultBody").innerHTML =
     '<div class="product-head" style="margin-bottom:4px"><h3>' + escapeHtml(result.name) + '</h3>' + overallTag(result) + '</div>'
+    + scoreHtml(result)
     + renderAnalysis(result, false)
-    + altOfferHtml(result);
+    + altOfferHtml(result)
+    + shareButtonHtml("label");
+  shareState.label = { title: result.name, text: labelShareText(result) };
+  animateScore($("resultBody"));
   recipeState.product = result;
   recipeState.imageSeq++;
   $("recipeCard").classList.add("hidden");
@@ -1627,19 +1741,22 @@ async function runPhotoAnalysis() {
   photoState.analyzing = true;
   setPhotoError("");
   $("photoAnalyzeBtn").disabled = true;
-  $("photoStatus").innerHTML = '<span class="spinner"></span>Yapay zeka analiz ediyor…';
+  startWait($("photoStatus"), "Yapay zeka analiz ediyor…");
   const camBox = $("photoPreview").closest(".camera-box");
   camBox.classList.add("scanning");
   try {
     const result = await analyzeFoodImage(photoState.image, $("photoNote").value.trim());
-    $("foodResultBody").innerHTML = renderFoodResult(result);
+    $("foodResultBody").innerHTML = renderFoodResult(result) + (result.is_food ? shareButtonHtml("food") : "");
+    if (result.is_food) shareState.food = { title: result.dish_name || "Yemek", text: foodShareText(result) };
     $("foodResultCard").classList.remove("hidden");
     revealCard($("foodResultCard"));
     if (result.is_food) await saveMeal(result, photoState.image);
     $("foodResultCard").scrollIntoView({ behavior: "smooth", block: "start" });
+    stopWait($("photoStatus"));
     $("photoStatus").textContent = "";
   } catch (err) {
     setPhotoError(err.message);
+    stopWait($("photoStatus"));
     $("photoStatus").textContent = "";
   } finally {
     camBox.classList.remove("scanning");
@@ -1902,7 +2019,8 @@ function stopScanCamera() {
 function setScanBusy(on, text) {
   scan.busy = on;
   ["scanBarcodeBtn", "scanPhotoBtn", "barcodeLookupBtn", "scanSnapBtn"].forEach(id => { $(id).disabled = on; });
-  setScanStatus(on ? '<span class="spinner"></span>' + escapeHtml(text || "") : "");
+  if (on) startWait($("scanStatus"), text);
+  else { stopWait($("scanStatus")); setScanStatus(""); }
 }
 
 // Barkodla veritabanında arar; bulunamazsa null döner.
@@ -1977,7 +2095,8 @@ function showPlainFoodResult(f) {
   $("recipeCard").classList.add("hidden");
   $("productInfo").classList.add("hidden");
   $("resultBody").innerHTML = '<span class="tag gray" style="margin-bottom:10px;display:inline-block">🥗 Fotoğraftan yemek analizi</span>'
-    + renderFoodResult(f);
+    + renderFoodResult(f) + shareButtonHtml("label");
+  shareState.label = { title: f.dish_name || "Yemek", text: foodShareText(f) };
   $("resultCard").classList.remove("hidden");
   revealCard($("resultCard"));
   $("resultCard").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -2163,7 +2282,9 @@ async function showAlternativeRecipe() {
   const card = $("recipeCard"), body = $("recipeBody");
   document.querySelectorAll("[data-alt-recipe]").forEach(b => { b.disabled = true; });
   card.classList.remove("hidden");
-  body.innerHTML = '<p class="product-meta"><span class="spinner"></span>Yapay zeka sana özel doğal bir tarif hazırlıyor…</p>';
+  body.innerHTML = '<p class="product-meta" id="recipeWait"></p>';
+  const waitEl = $("recipeWait");
+  startWait(waitEl, "Yapay zeka sana özel doğal bir tarif hazırlıyor…");
   card.scrollIntoView({ behavior: "smooth", block: "start" });
   const seq = ++recipeState.imageSeq;
   try {
@@ -2172,7 +2293,7 @@ async function showAlternativeRecipe() {
     catch (e) {
       // Sunucu süre sınırına takıldıysa (504/502) bir kez kendiliğinden tekrar dene.
       if (!/\((504|502)\)|zaman/i.test(e.message || "")) throw e;
-      body.innerHTML = '<p class="product-meta"><span class="spinner"></span>Biraz uzun sürdü, bir kez daha deniyorum…</p>';
+      startWait(waitEl, "Biraz uzun sürdü, bir kez daha deniyorum…");
       raw = await requestRecipe(a);
     }
     const r = cleanRecipe(raw);
@@ -2195,6 +2316,7 @@ async function showAlternativeRecipe() {
     body.innerHTML = '<div class="alert red">' + escapeHtml(err.message) + "</div>"
       + '<div class="actions"><button type="button" data-alt-recipe>Tekrar dene</button></div>';
   } finally {
+    stopWait(waitEl);
     recipeState.busy = false;
     document.querySelectorAll("[data-alt-recipe]").forEach(b => { b.disabled = false; });
   }
@@ -2289,6 +2411,10 @@ function initPhotoView() {
   $("photoGallery").addEventListener("change", onPhotoFile);
 
   $("photoAnalyzeBtn").addEventListener("click", runPhotoAnalysis);
+  document.addEventListener("click", e => {
+    const b = e.target.closest && e.target.closest("[data-share]");
+    if (b) shareResult(b);
+  });
 
   $("mealList").addEventListener("click", e => {
     const id = e.target.dataset && e.target.dataset.mealDelete;
@@ -3184,7 +3310,15 @@ function runTests() {
     ["Yemek: yiyecek yoksa hata verir", (() => { showPlainFoodResult({ is_food: false, message: "Yiyecek yok" }); const ok = $("scanError").textContent === "Yiyecek yok"; setScanError(""); return ok; })(), true],
     ["Yemek: ad HTML olarak çalıştırılmaz", (() => { showPlainFoodResult({ is_food: true, dish_name: "<img src=x onerror=alert(1)>", totals: {}, items: [] }); const ok = !$("scanStatus").innerHTML.includes("<img"); $("resultCard").classList.add("hidden"); setScanStatus(""); return ok; })(), true],
     ["Galeri: seçiciler kamerayı zorlamaz", ["photoGallery", "scanGallery"].every(id => $(id) && $(id).type === "file" && !$(id).hasAttribute("capture") && $(id).accept === "image/*"), true],
-    ["Galeri: kamera seçicileri duruyor", ["photoFile", "scanFile"].every(id => $(id).getAttribute("capture") === "environment"), true]
+    ["Galeri: kamera seçicileri duruyor", ["photoFile", "scanFile"].every(id => $(id).getAttribute("capture") === "environment"), true],
+    ["Puan: sorunsuz ürün 100", productScore(analyzeProduct({ name: "x", ingredients: "su", sugar: 0, salt: 0, satFat: 0 }, {})), 100],
+    ["Puan: alerjen + yüksek şeker (diyabet) + 2 E-kodu", productScore(analyzeProduct({ name: "x", ingredients: "süt tozu, E322, E471", sugar: 40, salt: null, satFat: null }, { milk: true, diabetes: true })), 32],
+    ["Puan: 0-100 dışına çıkmaz", productScore(analyzeProduct({ name: "x", ingredients: "süt, buğday, E100, E102, E110, E120, E129, E150", sugar: 50, salt: 5, satFat: 20 }, { milk: true, gluten: true, diabetes: true, hypertension: true })), 0],
+    ["Puan: etiketler", [scoreInfo(80).label, scoreInfo(50).label, scoreInfo(10).label].join("|"), "İyi seçim|Ölçülü tüket|Dikkat"],
+    ["Puan: halka HTML'i değeri taşır", scoreHtml(analyzeProduct({ name: "x", ingredients: "su", sugar: 0, salt: 0, satFat: 0 }, {})).includes('data-score="100"'), true],
+    ["Paylaş: etiket metni puan içerir", labelShareText(analyzeProduct({ name: "Gofret", ingredients: "şeker", sugar: 40, salt: null, satFat: null }, {})).includes("BiDilim Puanı: 88/100"), true],
+    ["Paylaş: yemek metni kalori içerir", foodShareText({ dish_name: "Salata", totals: { calories_kcal: 140, protein_g: 3, fat_g: 10, carbs_g: 11 } }).includes("140 kcal"), true],
+    ["Bekleme: zamanlayıcı başlar ve durur", (() => { const el = document.createElement("p"); document.body.appendChild(el); startWait(el, "x"); const on = !!el._waitTimer; stopWait(el); const off = !el._waitTimer; el.remove(); return on && off; })(), true]
   ];
   let pass = 0;
   for (const [name, got, want] of cases) {
