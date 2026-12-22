@@ -91,9 +91,14 @@ export default async (req, context) => {
   if (checked.error) return json(400, { error: checked.error });
 
   const nvidiaKey = env("NVIDIA_API_KEY");
-  if (nvidiaKey) return callNvidia(nvidiaKey, body.kind, kindCfg, checked.content);
-
   const apiKey = env("ANTHROPIC_API_KEY");
+  if (nvidiaKey) {
+    const nv = await callNvidia(nvidiaKey, body.kind, kindCfg, checked.content);
+    // NVIDIA düştüyse ve Netlify AI Gateway (Claude) açıksa oraya geç; değilse NVIDIA'nın hatasını ilet.
+    if (nv.status < 500 || !apiKey) return nv;
+    console.log("NVIDIA kullanılamadı (" + nv.status + "); Claude yedeğine geçiliyor.");
+  }
+
   const baseUrl = (env("ANTHROPIC_BASE_URL") || "https://api.anthropic.com").replace(/\/+$/, "");
   if (!apiKey) return json(503, { error: "Sunucu yapay zekası bu sitede etkin değil (AI Gateway kapalı)." });
 
@@ -166,47 +171,77 @@ export function fixEscapes(v) {
   return v;
 }
 
-async function callNvidia(apiKey, kind, kindCfg, content) {
-  let res;
+// NVIDIA'da sırayla denenecek modeller: ilki Inkling 2 Mini, hata verirse yedekler.
+// Yedek modellerde yapılandırılmış çıktı desteği olmayabilir; şema talimata yazılır, JSON ayıklanır.
+const RETRYABLE = new Set([404, 408, 409, 500, 502, 503, 504]);
+const NVIDIA_BUDGET_MS = 24_000; // Netlify'ın 30 sn sınırının altında kal
+
+async function nvidiaOnce(apiKey, m, kind, kindCfg, content, timeoutMs) {
+  const structured = m.structured !== false;
+  const system = structured ? cfg.system
+    : cfg.system + "\n\nYanıtını YALNIZCA aşağıdaki JSON şemasına uyan tek bir JSON nesnesi olarak ver; başka metin yazma.\nŞema: "
+      + JSON.stringify(kindCfg.schema);
+  const body = {
+    model: m.model,
+    max_tokens: kindCfg.max_tokens,
+    stream: false,
+    messages: [{ role: "system", content: system }, { role: "user", content: toOpenAIContent(content) }]
+  };
+  if (m.effort !== false) body.reasoning_effort = cfg.nvidia.effort?.[kind] || kindCfg.effort;
+  if (structured) body.response_format = { type: "json_schema", json_schema: { name: "bidilim_" + kind, strict: true, schema: kindCfg.schema } };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    res = await fetch(cfg.nvidia.url, {
-      method: "POST",
+    const res = await fetch(cfg.nvidia.url, {
+      method: "POST", signal: ctrl.signal,
       headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + apiKey },
-      body: JSON.stringify({
-        model: cfg.nvidia.model,
-        max_tokens: kindCfg.max_tokens,
-        stream: false,
-        // Inkling için ayrı (daha düşük) düşünme seviyesi: daha hızlı yanıt.
-        reasoning_effort: cfg.nvidia.effort?.[kind] || kindCfg.effort,
-        response_format: { type: "json_schema", json_schema: { name: "bidilim_" + kind, strict: true, schema: kindCfg.schema } },
-        messages: [
-          { role: "system", content: cfg.system },
-          { role: "user", content: toOpenAIContent(content) }
-        ]
-      })
+      body: JSON.stringify(body)
     });
+    const data = await res.json().catch(() => null);
+    return { res, data };
   } catch (err) {
-    console.error("NVIDIA isteği gönderilemedi:", err?.message);
-    return json(502, { error: "Yapay zeka hizmetine ulaşılamadı. Biraz sonra tekrar deneyin." });
-  }
+    return { error: err?.name === "AbortError" ? "timeout" : (err?.message || "network") };
+  } finally { clearTimeout(timer); }
+}
 
-  const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    console.error("NVIDIA hata yanıtı:", res.status, JSON.stringify(data)?.slice(0, 300));
-    if (res.status === 429) return json(429, { error: "Yapay zeka kullanım sınırına ulaşıldı. Biraz sonra tekrar deneyin." });
-    if (res.status === 401 || res.status === 403) return json(503, { error: "Sunucunun NVIDIA anahtarı geçersiz veya süresi dolmuş." });
-    if (res.status === 422) return json(422, { error: "Görsel veya metin, yapay zeka hizmetinin içerik denetiminden geçemedi." });
-    return json(502, { error: "Yapay zeka hizmeti hata verdi (" + res.status + "). Lütfen tekrar deneyin." });
+async function callNvidia(apiKey, kind, kindCfg, content) {
+  const hasImage = Array.isArray(content) && content.some(b => b?.type === "image");
+  const chain = [{ model: cfg.nvidia.model }, ...((hasImage ? cfg.nvidia.visionFallbacks : cfg.nvidia.textFallbacks) || [])];
+  const started = Date.now();
+  let last = null;
+  for (let i = 0; i < chain.length; i++) {
+    const left = NVIDIA_BUDGET_MS - (Date.now() - started);
+    if (left < 4000) break;
+    const m = chain[i];
+    const { res, data, error } = await nvidiaOnce(apiKey, m, kind, kindCfg, content, left);
+    if (error) { console.error("NVIDIA", m.model, "ulaşılamadı:", error); last = { status: 502 }; continue; }
+    if (!res.ok) {
+      console.error("NVIDIA hata yanıtı:", m.model, res.status, JSON.stringify(data)?.slice(0, 300));
+      if (res.status === 429) return json(429, { error: "Yapay zeka kullanım sınırına ulaşıldı. Biraz sonra tekrar deneyin." });
+      if (res.status === 401 || res.status === 403) return json(503, { error: "Sunucunun NVIDIA anahtarı geçersiz veya süresi dolmuş." });
+      if (res.status === 422 && i === 0 && m.structured !== false) { last = { status: 422 }; continue; }
+      if (res.status === 422) return json(422, { error: "Görsel veya metin, yapay zeka hizmetinin içerik denetiminden geçemedi." });
+      last = { status: res.status };
+      if (/content safety screening/i.test(JSON.stringify(data) || "")) last.screening = true;
+      if (RETRYABLE.has(res.status) || res.status === 400) continue;
+      break;
+    }
+    const choice = data?.choices?.[0];
+    if (choice?.finish_reason === "length") { last = { status: "length" }; continue; }
+    try {
+      const out = fixEscapes(extractJson(choice?.message?.content));
+      if (i > 0) console.log("NVIDIA yedek model kullanıldı:", m.model);
+      return json(200, { data: out });
+    } catch {
+      console.error("NVIDIA yanıtı JSON değil:", m.model, String(choice?.message?.content).slice(0, 300));
+      last = { status: "json" };
+    }
   }
-
-  const choice = data?.choices?.[0];
-  if (choice?.finish_reason === "length") return json(502, { error: "Yanıt yarıda kesildi. Tekrar deneyin." });
-  try {
-    return json(200, { data: fixEscapes(extractJson(choice?.message?.content)) });
-  } catch {
-    console.error("NVIDIA yanıtı JSON değil:", String(choice?.message?.content).slice(0, 300));
-    return json(502, { error: "Yapay zeka yanıtı okunamadı. Tekrar deneyin." });
-  }
+  if (last?.status === "length") return json(502, { error: "Yanıt yarıda kesildi. Tekrar deneyin." });
+  if (last?.status === "json") return json(502, { error: "Yapay zeka yanıtı okunamadı. Tekrar deneyin." });
+  if (last?.screening) return json(503, { error: "NVIDIA'nın fotoğraf güvenlik denetimi şu an geçici olarak çalışmıyor; fotoğraflı analiz yapılamıyor. Biraz sonra tekrar deneyin. Bu sırada barkod okutma ve elle etiket girişi çalışır." });
+  if (last?.status === 422) return json(422, { error: "Görsel veya metin, yapay zeka hizmetinin içerik denetiminden geçemedi." });
+  return json(502, { error: "Yapay zeka hizmeti şu an yanıt vermiyor" + (last?.status ? " (" + last.status + ")" : "") + ". Biraz sonra tekrar deneyin." });
 }
 
 // ---------- Görsel üretimi (NVIDIA üzerinde FLUX 3 Klein) ----------

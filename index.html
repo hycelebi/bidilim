@@ -592,7 +592,7 @@
       <button type="button" class="tile" data-go="label">
         <span class="icon">🏷️</span>
         <span class="tile-text"><strong>Etiket Analizi</strong>
-        <span class="desc">İçindekiler ve besin değerlerine göre kural tabanlı gıda güvenliği kontrolü.</span></span>
+        <span class="desc">Barkod, etiket ya da düz fotoğraftan ürünü veya yemeği tanır; alerjen ve besin kontrolü yapar.</span></span>
         <span class="go" aria-hidden="true">→</span>
       </button>
       <button type="button" class="tile" data-go="program">
@@ -710,9 +710,9 @@
   <div id="view-label" data-view class="hidden layout-2">
     <div class="col">
     <section class="card" aria-labelledby="tanima-baslik" id="scanCard">
-      <h2 id="tanima-baslik">Ürünü Tanı</h2>
-      <p class="hint" style="margin:-6px 0 12px">Barkodu okutun ya da ürünün fotoğrafını çekin; bilgiler aşağıdaki forma kendiliğinden dolar ve analiz yapılır.
-        En iyi sonuç için <strong>arka yüzü</strong> (içindekiler ve besin tablosu) çekin.</p>
+      <h2 id="tanima-baslik">Ürünü veya Yemeği Tanı</h2>
+      <p class="hint" style="margin:-6px 0 12px">Barkodu okutun ya da fotoğraf çekin. Paketli üründe en iyi sonuç için <strong>arka yüzü</strong> (içindekiler ve besin tablosu) çekin.
+        Salata, meyve ya da tabaktaki bir yemek gibi <strong>paketsiz yiyecekleri</strong> de düz fotoğrafından tanıyıp analiz eder; etiket gerekmez.</p>
       <div class="camera-box hidden" id="scanBox">
         <video id="scanVideo" playsinline muted></video>
         <img id="scanPreview" alt="Ürün fotoğrafı" class="hidden">
@@ -721,7 +721,7 @@
       <div class="actions" style="margin-bottom:12px">
         <button type="button" id="scanBarcodeBtn">📷 Barkod Okut</button>
         <button type="button" id="scanSnapBtn" class="primary hidden">Fotoğrafı Çek</button>
-        <button type="button" id="scanPhotoBtn">🖼️ Ürün Fotoğrafı</button>
+        <button type="button" id="scanPhotoBtn">🖼️ Ürün / Yemek Fotoğrafı</button>
         <input type="file" id="scanFile" accept="image/*" capture="environment" class="hidden">
       </div>
       <div class="barcode-row">
@@ -1917,7 +1917,7 @@ async function handleBarcode(code) {
     if (prod) { showProduct(prod); setScanStatus("✓ Ürün veritabanında bulundu."); return; }
     setScanStatus("");
     setScanError("Bu barkod Open Food Facts veritabanında yok (Türk ürünlerinin bir kısmı henüz eklenmemiş). "
-      + "\"Ürün Fotoğrafı\" ile arka yüzü çekin; yapay zeka etiketi okusun.");
+      + "\"Ürün / Yemek Fotoğrafı\" ile arka yüzü çekin; yapay zeka etiketi okusun.");
   } catch (err) { setScanError(err.message); }
 }
 
@@ -1940,7 +1940,7 @@ async function handleProductImage(img) {
     setScanBusy(true, "Yapay zeka ürünü tanıyor ve etiketi okuyor…");
     let r;
     try { r = await recognizeProductImage(img); } finally { setScanBusy(false); }
-    if (!r.is_product) { setScanError(r.message || "Fotoğrafta paketli bir gıda ürünü tanınamadı."); return; }
+    if (!r.is_product) { await analyzePlainFood(img); return; }
     let prod = aiToProduct(r, img);
     if (prod.barcode && prod.barcode !== code) {
       const off = await lookupBarcode(prod.barcode).catch(() => null);
@@ -1953,6 +1953,31 @@ async function handleProductImage(img) {
   } finally {
     $("scanBox").classList.remove("scanning");
   }
+}
+
+// Paketli ürün değilse (salata, meyve, tabakta yemek…) aynı fotoğrafı yemek analizine gönderir.
+async function analyzePlainFood(img) {
+  setScanBusy(true, "Paketli ürün değil; yiyecek tanınıyor ve besin değerleri hesaplanıyor…");
+  let f;
+  try { f = await analyzeFoodImage(img); } finally { setScanBusy(false); }
+  showPlainFoodResult(f);
+}
+
+function showPlainFoodResult(f) {
+  if (!f || !f.is_food) {
+    setScanError((f && f.message) || "Fotoğrafta bir yiyecek ya da paketli ürün tanınamadı. Daha yakından ve net çekmeyi deneyin.");
+    return;
+  }
+  recipeState.product = null;
+  recipeState.imageSeq++;
+  $("recipeCard").classList.add("hidden");
+  $("productInfo").classList.add("hidden");
+  $("resultBody").innerHTML = '<span class="tag gray" style="margin-bottom:10px;display:inline-block">🥗 Fotoğraftan yemek analizi</span>'
+    + renderFoodResult(f);
+  $("resultCard").classList.remove("hidden");
+  revealCard($("resultCard"));
+  $("resultCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  setScanStatus("✓ " + escapeHtml(f.dish_name || "Yiyecek") + " tanındı ve analiz edildi.");
 }
 
 async function startBarcodeScan() {
@@ -3144,7 +3169,10 @@ function runTests() {
     ["Tarif: E-kodu varsa öneri çıkar", needsAlternative(analyzeProduct({ name: "x", ingredients: "su, E211", sugar: 1, salt: 0.1, satFat: 0 }, {})), true],
     ["Tarif: sorunlar metne dökülür", productIssues(analyzeProduct({ name: "x", ingredients: "süt tozu, E322", sugar: 40, salt: null, satFat: null }, { milk: true })).length, 3],
     ["Tarif: düğme yalnız gerekince", altOfferHtml(analyzeProduct({ name: "Su", ingredients: "su", sugar: 0, salt: 0, satFat: 0 }, {})), ""],
-    ["Tarif: model notları ayıklanır", cleanRecipeText("Süt içermez. Görsel gerçekten yüklenmemiş görünüyor; içindekiler metinden çıkarılmıştır. Değerler yaklaşık tahminidir."), "Süt içermez."]
+    ["Tarif: model notları ayıklanır", cleanRecipeText("Süt içermez. Görsel gerçekten yüklenmemiş görünüyor; içindekiler metinden çıkarılmıştır. Değerler yaklaşık tahminidir."), "Süt içermez."],
+    ["Yemek: düz fotoğraf sonucu gösterilir", (() => { showPlainFoodResult({ is_food: true, dish_name: "Çoban Salata", confidence: "yüksek", totals: { calories_kcal: 120 }, items: [] }); const ok = !$("resultCard").classList.contains("hidden") && $("resultBody").innerText.includes("Çoban Salata"); $("resultCard").classList.add("hidden"); setScanStatus(""); return ok; })(), true],
+    ["Yemek: yiyecek yoksa hata verir", (() => { showPlainFoodResult({ is_food: false, message: "Yiyecek yok" }); const ok = $("scanError").textContent === "Yiyecek yok"; setScanError(""); return ok; })(), true],
+    ["Yemek: ad HTML olarak çalıştırılmaz", (() => { showPlainFoodResult({ is_food: true, dish_name: "<img src=x onerror=alert(1)>", totals: {}, items: [] }); const ok = !$("scanStatus").innerHTML.includes("<img"); $("resultCard").classList.add("hidden"); setScanStatus(""); return ok; })(), true]
   ];
   let pass = 0;
   for (const [name, got, want] of cases) {
