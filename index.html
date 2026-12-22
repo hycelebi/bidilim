@@ -620,13 +620,15 @@
       <div class="camera-box">
         <video id="photoVideo" playsinline muted class="hidden"></video>
         <img id="photoPreview" alt="Seçilen yemek fotoğrafı" class="hidden">
-        <div class="camera-placeholder" id="photoPlaceholder">Kamerayı açın veya bir fotoğraf seçin</div>
+        <div class="camera-placeholder" id="photoPlaceholder">Kamerayı açın, fotoğraf çekin ya da galeriden seçin</div>
       </div>
       <div class="actions" style="margin-bottom:12px">
         <button type="button" id="photoCamBtn">Kamerayı Aç</button>
         <button type="button" id="photoSnapBtn" class="primary hidden">Fotoğrafı Çek</button>
-        <button type="button" id="photoFileBtn">Fotoğraf Seç / Çek</button>
+        <button type="button" id="photoFileBtn">📷 Fotoğraf Çek</button>
+        <button type="button" id="photoGalleryBtn">🖼️ Galeriden Seç</button>
         <input type="file" id="photoFile" accept="image/*" capture="environment" class="hidden">
+        <input type="file" id="photoGallery" accept="image/*" class="hidden">
       </div>
       <div class="field">
         <label for="photoNote">Ek bilgi (isteğe bağlı)</label>
@@ -721,8 +723,10 @@
       <div class="actions" style="margin-bottom:12px">
         <button type="button" id="scanBarcodeBtn">📷 Barkod Okut</button>
         <button type="button" id="scanSnapBtn" class="primary hidden">Fotoğrafı Çek</button>
-        <button type="button" id="scanPhotoBtn">🖼️ Ürün / Yemek Fotoğrafı</button>
+        <button type="button" id="scanPhotoBtn">📸 Ürün / Yemek Fotoğrafı</button>
+        <button type="button" id="scanGalleryBtn">🖼️ Galeriden Seç</button>
         <input type="file" id="scanFile" accept="image/*" capture="environment" class="hidden">
+        <input type="file" id="scanGallery" accept="image/*" class="hidden">
       </div>
       <div class="barcode-row">
         <div class="field">
@@ -1917,7 +1921,7 @@ async function handleBarcode(code) {
     if (prod) { showProduct(prod); setScanStatus("✓ Ürün veritabanında bulundu."); return; }
     setScanStatus("");
     setScanError("Bu barkod Open Food Facts veritabanında yok (Türk ürünlerinin bir kısmı henüz eklenmemiş). "
-      + "\"Ürün / Yemek Fotoğrafı\" ile arka yüzü çekin; yapay zeka etiketi okusun.");
+      + "\"Ürün / Yemek Fotoğrafı\" ile arka yüzü çekin ya da \"Galeriden Seç\" ile var olan bir fotoğrafı yükleyin; yapay zeka etiketi okusun.");
   } catch (err) { setScanError(err.message); }
 }
 
@@ -2022,7 +2026,8 @@ function initScanView() {
     handleProductImage(frame);
   });
   $("scanPhotoBtn").addEventListener("click", () => $("scanFile").click());
-  $("scanFile").addEventListener("change", async e => {
+  $("scanGalleryBtn").addEventListener("click", () => $("scanGallery").click());
+  const onScanFile = async e => {
     const file = e.target.files && e.target.files[0];
     e.target.value = "";
     if (!file) return;
@@ -2031,7 +2036,9 @@ function initScanView() {
       const im = await fileToImage(file);
       handleProductImage(toJpeg(im, im.naturalWidth, im.naturalHeight, 1280, 0.85));
     } catch (err) { setScanError(err.message); }
-  });
+  };
+  $("scanFile").addEventListener("change", onScanFile);
+  $("scanGallery").addEventListener("change", onScanFile);
   $("barcodeLookupBtn").addEventListener("click", () => { stopScanCamera(); handleBarcode(cleanBarcode($("barcodeInput").value)); });
   $("barcodeInput").addEventListener("keydown", e => {
     if (e.key === "Enter") { e.preventDefault(); stopScanCamera(); handleBarcode(cleanBarcode($("barcodeInput").value)); }
@@ -2266,7 +2273,8 @@ function initPhotoView() {
   });
 
   $("photoFileBtn").addEventListener("click", () => $("photoFile").click());
-  $("photoFile").addEventListener("change", async e => {
+  $("photoGalleryBtn").addEventListener("click", () => $("photoGallery").click());
+  const onPhotoFile = async e => {
     const file = e.target.files && e.target.files[0];
     e.target.value = "";
     if (!file) return;
@@ -2276,7 +2284,9 @@ function initPhotoView() {
       closePhotoCamera();
       setPhotoImage(toJpeg(el, el.naturalWidth, el.naturalHeight, 1024, 0.85));
     } catch (err) { setPhotoError(err.message); }
-  });
+  };
+  $("photoFile").addEventListener("change", onPhotoFile);
+  $("photoGallery").addEventListener("change", onPhotoFile);
 
   $("photoAnalyzeBtn").addEventListener("click", runPhotoAnalysis);
 
@@ -3172,7 +3182,9 @@ function runTests() {
     ["Tarif: model notları ayıklanır", cleanRecipeText("Süt içermez. Görsel gerçekten yüklenmemiş görünüyor; içindekiler metinden çıkarılmıştır. Değerler yaklaşık tahminidir."), "Süt içermez."],
     ["Yemek: düz fotoğraf sonucu gösterilir", (() => { showPlainFoodResult({ is_food: true, dish_name: "Çoban Salata", confidence: "yüksek", totals: { calories_kcal: 120 }, items: [] }); const ok = !$("resultCard").classList.contains("hidden") && $("resultBody").innerText.includes("Çoban Salata"); $("resultCard").classList.add("hidden"); setScanStatus(""); return ok; })(), true],
     ["Yemek: yiyecek yoksa hata verir", (() => { showPlainFoodResult({ is_food: false, message: "Yiyecek yok" }); const ok = $("scanError").textContent === "Yiyecek yok"; setScanError(""); return ok; })(), true],
-    ["Yemek: ad HTML olarak çalıştırılmaz", (() => { showPlainFoodResult({ is_food: true, dish_name: "<img src=x onerror=alert(1)>", totals: {}, items: [] }); const ok = !$("scanStatus").innerHTML.includes("<img"); $("resultCard").classList.add("hidden"); setScanStatus(""); return ok; })(), true]
+    ["Yemek: ad HTML olarak çalıştırılmaz", (() => { showPlainFoodResult({ is_food: true, dish_name: "<img src=x onerror=alert(1)>", totals: {}, items: [] }); const ok = !$("scanStatus").innerHTML.includes("<img"); $("resultCard").classList.add("hidden"); setScanStatus(""); return ok; })(), true],
+    ["Galeri: seçiciler kamerayı zorlamaz", ["photoGallery", "scanGallery"].every(id => $(id) && $(id).type === "file" && !$(id).hasAttribute("capture") && $(id).accept === "image/*"), true],
+    ["Galeri: kamera seçicileri duruyor", ["photoFile", "scanFile"].every(id => $(id).getAttribute("capture") === "environment"), true]
   ];
   let pass = 0;
   for (const [name, got, want] of cases) {
