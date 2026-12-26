@@ -1,5 +1,6 @@
 {
   "model": "claude-haiku-5-5",
+  "hedgeMs": 3000,
   "nvidia": {
     "model": "thinkingmachines/inkling-2-mini",
     "url": "https://integrate.api.nvidia.com/v1/chat/completions",

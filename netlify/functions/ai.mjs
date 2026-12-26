@@ -92,20 +92,49 @@ export default async (req, context) => {
 
   const nvidiaKey = env("NVIDIA_API_KEY");
   const apiKey = env("ANTHROPIC_API_KEY");
-  if (nvidiaKey) {
-    const nv = await callNvidia(nvidiaKey, body.kind, kindCfg, checked.content);
-    // NVIDIA düştüyse ve Netlify AI Gateway (Claude) açıksa oraya geç; değilse NVIDIA'nın hatasını ilet.
-    if (nv.status < 500 || !apiKey) return nv;
-    console.log("NVIDIA kullanılamadı (" + nv.status + "); Claude yedeğine geçiliyor.");
-  }
+  if (!nvidiaKey && !apiKey) return json(503, { error: "Sunucu yapay zekası bu sitede etkin değil (AI Gateway kapalı)." });
+  if (!apiKey) return callNvidia(nvidiaKey, body.kind, kindCfg, checked.content);
+  if (!nvidiaKey) return callAnthropic(apiKey, body.kind, kindCfg, checked.content, TOTAL_MS);
+  return raceProviders(nvidiaKey, apiKey, body.kind, kindCfg, checked.content);
+};
 
+// Önce NVIDIA denenir. HEDGE_MS içinde yanıt gelmezse (ya da hata gelirse) Claude da başlatılır;
+// ilk başarılı yanıt kullanılır, diğer istek iptal edilir. Böylece yavaş NVIDIA kullanıcıyı bekletmez.
+const TOTAL_MS = 28_000;  // Netlify isteği 30 sn'de keser
+async function raceProviders(nvidiaKey, apiKey, kind, kindCfg, content) {
+  const started = Date.now();
+  const nvCtrl = new AbortController(), clCtrl = new AbortController();
+  const usable = (r, who) => r.status < 500 && (who === "nvidia" || r.status !== 429);  // NVIDIA kota hatasında (429) Claude'a geçilmez
+  let wake;
+  const nvDone = callNvidia(nvidiaKey, kind, kindCfg, content, nvCtrl.signal).then(r => { if (!usable(r, "nvidia")) wake(); return r; });
+  const hedge = new Promise(resolve => { wake = resolve; });
+  const timer = setTimeout(() => wake(), cfg.hedgeMs ?? 3000);
+  const clDone = hedge.then(() => clCtrl.signal.aborted ? null
+    : callAnthropic(apiKey, kind, kindCfg, content, TOTAL_MS - (Date.now() - started), clCtrl.signal));
+  try {
+    const first = await Promise.race([nvDone.then(r => ["nvidia", r]), clDone.then(r => ["claude", r])]);
+    if (usable(first[1], first[0])) return tag(first, started);
+    const other = first[0] === "nvidia" ? ["claude", await clDone] : ["nvidia", await nvDone];
+    return tag(usable(other[1], other[0]) ? other : first[0] === "claude" ? first : other, started);
+  } finally {
+    clearTimeout(timer);
+    nvCtrl.abort(); clCtrl.abort(); wake();
+  }
+}
+function tag([name, res], started) {
+  res.headers.set("x-bidilim-ai", name + ";" + (Date.now() - started) + "ms");
+  return res;
+}
+
+async function callAnthropic(apiKey, kind, kindCfg, content, timeoutMs, signal) {
   const baseUrl = (env("ANTHROPIC_BASE_URL") || "https://api.anthropic.com").replace(/\/+$/, "");
-  if (!apiKey) return json(503, { error: "Sunucu yapay zekası bu sitede etkin değil (AI Gateway kapalı)." });
+  const limit = AbortSignal.timeout(Math.max(1000, timeoutMs));
 
   let res;
   try {
     res = await fetch(`${baseUrl}/v1/messages`, {
       method: "POST",
+      signal: signal ? AbortSignal.any([signal, limit]) : limit,
       headers: {
         "content-type": "application/json",
         "x-api-key": apiKey,
@@ -116,11 +145,12 @@ export default async (req, context) => {
         max_tokens: kindCfg.max_tokens,
         system: cfg.system,
         output_config: { effort: kindCfg.effort, format: { type: "json_schema", schema: kindCfg.schema } },
-        messages: [{ role: "user", content: checked.content }]
+        messages: [{ role: "user", content }]
       })
     });
   } catch (err) {
-    console.error("AI isteği gönderilemedi:", err?.message);
+    if (limit.aborted) return json(504, { error: "Yapay zeka zamanında yanıt veremedi. Tekrar deneyin." });
+    if (!signal?.aborted) console.error("AI isteği gönderilemedi:", err?.message);
     return json(502, { error: "Yapay zeka hizmetine ulaşılamadı. Biraz sonra tekrar deneyin." });
   }
 
@@ -139,12 +169,12 @@ export default async (req, context) => {
   let out;
   try { out = JSON.parse(text); }
   catch { return json(502, { error: "Yapay zeka yanıtı okunamadı. Tekrar deneyin." }); }
-  if (isHollow(body.kind, out)) {
-    console.error("Claude içi boş yanıt verdi:", body.kind, JSON.stringify(out).slice(0, 200));
+  if (isHollow(kind, out)) {
+    console.error("Claude içi boş yanıt verdi:", kind, JSON.stringify(out).slice(0, 200));
     return json(502, { error: "Yapay zeka görüntüyü yorumlayamadı. Tekrar deneyin." });
   }
   return json(200, { data: out });
-};
+}
 
 // ---------- NVIDIA (Inkling 2 Mini) ----------
 
@@ -191,7 +221,7 @@ export function isHollow(kind, out) {
 const RETRYABLE = new Set([404, 408, 409, 500, 502, 503, 504]);
 const NVIDIA_BUDGET_MS = 24_000; // Netlify'ın 30 sn sınırının altında kal
 
-async function nvidiaOnce(apiKey, m, kind, kindCfg, content, timeoutMs) {
+async function nvidiaOnce(apiKey, m, kind, kindCfg, content, timeoutMs, signal) {
   const structured = m.structured !== false;
   const system = structured ? cfg.system
     : cfg.system + "\n\nYanıtını YALNIZCA aşağıdaki JSON şemasına uyan tek bir JSON nesnesi olarak ver; başka metin yazma.\nŞema: "
@@ -206,6 +236,8 @@ async function nvidiaOnce(apiKey, m, kind, kindCfg, content, timeoutMs) {
   if (structured) body.response_format = { type: "json_schema", json_schema: { name: "bidilim_" + kind, strict: true, schema: kindCfg.schema } };
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const stop = () => ctrl.abort();
+  signal?.addEventListener("abort", stop);
   try {
     const res = await fetch(cfg.nvidia.url, {
       method: "POST", signal: ctrl.signal,
@@ -216,19 +248,20 @@ async function nvidiaOnce(apiKey, m, kind, kindCfg, content, timeoutMs) {
     return { res, data };
   } catch (err) {
     return { error: err?.name === "AbortError" ? "timeout" : (err?.message || "network") };
-  } finally { clearTimeout(timer); }
+  } finally { clearTimeout(timer); signal?.removeEventListener("abort", stop); }
 }
 
-async function callNvidia(apiKey, kind, kindCfg, content) {
+async function callNvidia(apiKey, kind, kindCfg, content, signal) {
   const hasImage = Array.isArray(content) && content.some(b => b?.type === "image");
   const chain = [{ model: cfg.nvidia.model }, ...((hasImage ? cfg.nvidia.visionFallbacks : cfg.nvidia.textFallbacks) || [])];
   const started = Date.now();
   let last = null;
   for (let i = 0; i < chain.length; i++) {
     const left = NVIDIA_BUDGET_MS - (Date.now() - started);
-    if (left < 4000) break;
+    if (left < 4000 || signal?.aborted) break;
     const m = chain[i];
-    const { res, data, error } = await nvidiaOnce(apiKey, m, kind, kindCfg, content, left);
+    const { res, data, error } = await nvidiaOnce(apiKey, m, kind, kindCfg, content, left, signal);
+    if (signal?.aborted) break;
     if (error) { console.error("NVIDIA", m.model, "ulaşılamadı:", error); last = { status: 502 }; continue; }
     if (!res.ok) {
       console.error("NVIDIA hata yanıtı:", m.model, res.status, JSON.stringify(data)?.slice(0, 300));
