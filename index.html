@@ -1351,7 +1351,7 @@ function nutrientTagClass(status) {
    ANA SAYFA: BUGÜN KARTI (kalori, öğün, su) + ASİSTAN + BİLGİ YARIŞMASI
    ========================================================= */
 const WATER_KEY = "bidilim_water_v1";
-const APP_VERSION = "v23";  // sw.js içindeki CACHE sürümüyle aynı tutulur
+const APP_VERSION = "v24";  // sw.js içindeki CACHE sürümüyle aynı tutulur
 const PREFS_KEY = "bidilim_prefs_v1";
 const FONT_KEY = "bidilim_font_v1";
 function loadPrefs() {
@@ -2850,6 +2850,17 @@ function applyLiveResult(r) {
   }
 }
 
+// Yemek analizi şablonu kullanılır: ayrı "live" şablonunu yedek model (Claude) boş dolduruyordu.
+async function analyzeLiveFrame(frame) {
+  const text = profileText()
+    + "\nBu, canlı kameradan alınmış bir kare. Yemeğin besin analizini kısa tut. message alanına, yiyecek olsa da olmasa da, "
+    + "kullanıcıyla yüz yüze konuşur gibi 1-2 kısa Türkçe cümle yaz: ne gördüğünü ve önemli bir besin bilgisini söyle. "
+    + "health_notes ve suggestions listelerini boş bırak."
+    + (live.lastSpeech ? " Önceki yorumun: \"" + live.lastSpeech + "\". Görüntü aynıysa farklı ve yeni bir bilgi söyle (ör. protein, lif veya profil uyarısı)." : "");
+  const r = await callClaude("food", { system: SYSTEM_PROMPT, content: [imageBlock(frame.base64), { type: "text", text }], schema: FOOD_SCHEMA, effort: "low" });
+  return { is_food: r.is_food, items: r.items || [], totals: r.totals || {}, speech: String(r.message || r.summary || "").trim() || (r.is_food ? r.dish_name : "Görüntüde yiyecek göremiyorum.") };
+}
+
 async function liveTick() {
   live.timer = null;
   if (!live.running) return;
@@ -2864,17 +2875,7 @@ async function liveTick() {
       live.busy = true;
       setLiveStatus('<span class="spinner"></span>Yorumlanıyor…');
       try {
-        const r = await callClaude("live", {
-          system: SYSTEM_PROMPT,
-          content: [imageBlock(frame.base64), { type: "text", text: profileText()
-            + "\nBu, canlı kameradan alınmış bir kare. Görseldeki yiyecekleri veya gıda ürününü tanımla ve tahmini toplam besin değerlerini hesapla. "
-            + "items listesine her yiyeceği gerçek adıyla ve tahmini kalorisiyle yaz. "
-            + "speech alanına kullanıcıyla yüz yüze konuşur gibi 1-2 kısa Türkçe cümle yaz: ne gördüğünü ve önemli bir besin bilgisini söyle. "
-            + "Hiçbir alanı boş veya yer tutucu bırakma. Görselde yiyecek yoksa is_food=false yap ve bunu speech alanında söyle."
-            + (live.lastSpeech ? " Önceki yorumun: \"" + live.lastSpeech + "\". Görüntü aynıysa farklı ve yeni bir bilgi söyle (ör. protein, lif veya profil uyarısı)." : "") }],
-          schema: LIVE_SCHEMA,
-          effort: "low"
-        });
+        const r = await analyzeLiveFrame(frame);
         if (live.running) applyLiveResult(r);
         setLiveStatus("");
       } catch (err) {
