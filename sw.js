@@ -1,6 +1,6 @@
 // BiDilim service worker: uygulama dosyalarını önbelleğe alır, internet yokken de açılmasını sağlar.
 // Uygulamayı güncellediğinizde CACHE adındaki sürüm numarasını artırın (v1 → v2).
-const CACHE = "bidilim-v24";
+const CACHE = "bidilim-v25";
 const ASSETS = [
   "./",
   "./index.html",
@@ -33,7 +33,14 @@ self.addEventListener("fetch", event => {
     // Sayfa: önce ağ (güncel sürüm), ağ yoksa önbellek
     event.respondWith(
       fetch(req)
-        .then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put("./index.html", copy)); return res; })
+        .then(async res => {
+          // Barındırma "site kapalı" ya da hata sayfası verirse sağlam kopyanın üzerine yazma; kayıtlı uygulamayı aç.
+          const ours = res.ok && (await res.clone().text()).includes("<title>BiDilim");
+          if (!ours) return (await caches.match("./index.html")) || res;
+          const copy = res.clone();
+          caches.open(CACHE).then(c => c.put("./index.html", copy));
+          return res;
+        })
         .catch(() => caches.match("./index.html"))
     );
     return;

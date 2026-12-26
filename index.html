@@ -248,6 +248,14 @@
   .wk-days span { flex: 1; text-align: center; }
   .wk-days .now { color: var(--text); font-weight: 700; }
   .alert.orange { background: var(--orange-bg); color: var(--orange); }
+  .account-btn + .theme-toggle { margin-left: 0; }
+  .account-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .account-pick { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 12px; text-align: left; }
+  .account-pick .product-meta { display: block; font-weight: 400; }
+  .account-emoji { font-size: 1.5rem; }
+  .account-emojis { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .account-emojis button { width: 44px; height: 44px; padding: 0; font-size: 1.3rem; border-radius: 12px; }
+  .account-emojis button[aria-pressed="true"] { outline: 2px solid var(--accent); background: var(--accent-bg); }
   .wk-details { margin-top: 14px; }
   .wk-details summary { cursor: pointer; font-size: .88rem; color: var(--accent-text); padding: 6px 0; }
   /* Ana sayfa: Bugün kartı */
@@ -628,6 +636,7 @@
       <a href="#program" data-nav="program">Program</a>
       <a href="#settings" data-nav="settings">Ayarlar</a>
     </nav>
+    <button type="button" class="theme-toggle account-btn" id="accountBtn" aria-label="Giriş yap"><span>👤</span></button>
     <button type="button" class="theme-toggle" id="themeToggle" aria-label="Koyu moda geç" title="Koyu moda geç"><span>🌙</span></button>
   </div>
 </header>
@@ -1091,6 +1100,35 @@
     </section>
   </div>
 
+  <!-- ============ GİRİŞ / PROFİLLER ============ -->
+  <div id="view-account" data-view class="hidden narrow">
+    <section class="card" aria-labelledby="account-baslik">
+      <h2 id="account-baslik">👤 Giriş</h2>
+      <div id="accountNow"></div>
+      <div id="accountList"></div>
+      <form id="pinForm" class="hidden" autocomplete="off">
+        <div class="field"><label for="pinInput" id="pinTitle">PIN</label>
+          <input id="pinInput" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></div>
+        <p class="error" id="pinError" role="alert"></p>
+        <button type="submit" class="primary" id="pinBtn">Gir</button>
+      </form>
+      <div class="actions" style="margin-top:12px"><button type="button" id="accountGuestBtn">Misafir olarak devam et</button></div>
+    </section>
+    <section class="card" aria-labelledby="account-yeni">
+      <h2 id="account-yeni">Yeni profil</h2>
+      <form id="accountForm" novalidate autocomplete="off">
+        <div class="field"><label for="accountName">Adın</label><input id="accountName" type="text" maxlength="24" autocomplete="off"></div>
+        <div class="account-emojis" id="accountEmojis" role="group" aria-label="Simge seç"></div>
+        <div class="field"><label for="accountPin">PIN (isteğe bağlı, 4–6 rakam)</label>
+          <input id="accountPin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></div>
+        <p class="hint" style="margin-top:-4px">PIN, uygulamada profilini başkalarının açmasını engeller; verileri şifrelemez. Unutulursa kurtarılamaz, profilin silinmesi gerekir.</p>
+        <label class="hidden" id="accountMoveRow" style="margin-bottom:12px"><input type="checkbox" id="accountMove" checked> Bu cihazdaki mevcut öğün ve ürünleri bu profile taşı</label>
+        <p class="error hidden" id="accountError" role="alert"></p>
+        <button type="submit" class="primary">Profil Oluştur ve Gir</button>
+      </form>
+    </section>
+  </div>
+
   <div id="view-settings" data-view class="hidden narrow">
     <section class="card" aria-labelledby="gorunum-baslik">
       <h2 id="gorunum-baslik">Görünüm</h2>
@@ -1132,7 +1170,7 @@
 
     <section class="card" aria-labelledby="veri-baslik">
       <h2 id="veri-baslik">Verilerim</h2>
-      <p class="hint" style="margin:-6px 0 0">Tüm verileriniz yalnızca bu cihazda saklanır; hiçbir sunucuya kaydedilmez.</p>
+      <p class="hint" style="margin:-6px 0 0">Tüm verileriniz yalnızca bu cihazda saklanır; hiçbir sunucuya kaydedilmez. Giriş yaptıysanız yalnızca kendi profilinizin verisi görünür.</p>
       <ul class="about-list" style="margin-top:10px" id="dataSummary"></ul>
       <div class="settings-actions">
         <button type="button" id="clearHistoryBtn">🗑️ Öğün geçmişini sil</button>
@@ -1298,12 +1336,28 @@ const $ = id => document.getElementById(id);
 
 function makeId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
+/* Kişiye özel anahtarlar: giriş yapılmışsa "bidilim_u_<kimlik>_..." adıyla, misafirde eski adıyla tutulur. */
+const USERS_KEY = "bidilim_users_v1", ACTIVE_USER_KEY = "bidilim_user_v1", UNLOCK_KEY = "bidilim_unlocked";
+const USER_KEYS = [STORE_KEY, PROFILE_KEY, MEALS_KEY, "bidilim_water_v1", "bidilim_prefs_v1", "bidilim_program_v1"];
+let activeUserId = null;
+function loadUsers() { const d = readJSON(USERS_KEY, []); return Array.isArray(d) ? d : []; }
+function activeUser() { return activeUserId ? loadUsers().find(u => u.id === activeUserId) || null : null; }
+function scopedKey(key, id) { return "bidilim_u_" + id + "_" + key.replace(/^bidilim_/, ""); }
+function storageKey(key) { return activeUserId && USER_KEYS.includes(key) ? scopedKey(key, activeUserId) : key; }
+// PIN'li profil bu oturumda açılmadıysa verisi yüklenmez.
+(function restoreUser() {
+  try {
+    const id = localStorage.getItem(ACTIVE_USER_KEY), u = id && loadUsers().find(x => x.id === id);
+    if (u && (!u.hash || sessionStorage.getItem(UNLOCK_KEY) === id)) activeUserId = id;
+  } catch (e) {}
+})();
+
 function readJSON(key, fallback) {
-  try { const v = JSON.parse(localStorage.getItem(key)); return v == null ? fallback : v; }
+  try { const v = JSON.parse(localStorage.getItem(storageKey(key))); return v == null ? fallback : v; }
   catch (e) { return fallback; }
 }
 function writeJSON(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+  try { localStorage.setItem(storageKey(key), JSON.stringify(value)); return true; }
   catch (e) { alert("Kayıt yapılamadı: tarayıcı hafızası dolu veya erişilemiyor."); return false; }
 }
 
@@ -1351,7 +1405,7 @@ function nutrientTagClass(status) {
    ANA SAYFA: BUGÜN KARTI (kalori, öğün, su) + ASİSTAN + BİLGİ YARIŞMASI
    ========================================================= */
 const WATER_KEY = "bidilim_water_v1";
-const APP_VERSION = "v24";  // sw.js içindeki CACHE sürümüyle aynı tutulur
+const APP_VERSION = "v25";  // sw.js içindeki CACHE sürümüyle aynı tutulur
 const PREFS_KEY = "bidilim_prefs_v1";
 const FONT_KEY = "bidilim_font_v1";
 function loadPrefs() {
@@ -2727,7 +2781,7 @@ async function saveMeal(result, img) {
 }
 
 function trySaveMeals(list) {
-  try { localStorage.setItem(MEALS_KEY, JSON.stringify(list)); return true; }
+  try { localStorage.setItem(storageKey(MEALS_KEY), JSON.stringify(list)); return true; }
   catch (e) { return false; }
 }
 
@@ -3323,7 +3377,7 @@ function initProgramView() {
 
   $("deleteProgramBtn").addEventListener("click", () => {
     if (!confirm("Kayıtlı program silinsin mi?")) return;
-    try { localStorage.removeItem(PROGRAM_KEY); } catch (e) {}
+    try { localStorage.removeItem(storageKey(PROGRAM_KEY)); } catch (e) {}
     showProgram(null);
   });
 
@@ -3416,7 +3470,8 @@ function setAnimations(on) {
 function updateGreeting() {
   const h = new Date().getHours();
   const g = h < 6 ? "İyi geceler 🌙" : h < 12 ? "Günaydın ☀️" : h < 18 ? "İyi günler 👋" : "İyi akşamlar 🌆";
-  $("heroGreeting").textContent = g;
+  const u = activeUser(), i = g.lastIndexOf(" ");
+  $("heroGreeting").textContent = u ? g.slice(0, i) + ", " + u.name + g.slice(i) : g;
 }
 
 function initThemeControls() {
@@ -3459,7 +3514,9 @@ function renderDataSummary() {
 }
 function bidilimKeys() {
   const out = [];
-  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith("bidilim_")) out.push(k); } } catch (e) {}
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (!k || !k.startsWith("bidilim_")) continue;
+    // Giriş yapılmışsa yalnızca o kişinin verisi; misafirde diğer profillere dokunulmaz.
+    if (activeUserId ? k.startsWith("bidilim_u_" + activeUserId + "_") : !k.startsWith("bidilim_u_") && k !== USERS_KEY) out.push(k);  } } catch (e) {}
   return out;
 }
 function initExtraSettings() {
@@ -3483,7 +3540,7 @@ function initExtraSettings() {
     $("dataStatus").textContent = "✓ Öğün geçmişi silindi.";
   });
   $("resetAllBtn").addEventListener("click", () => {
-    if (!confirm("Öğünler, ürünler, diyet programı, profil ve tüm ayarlar silinecek. Bu işlem geri alınamaz. Devam edilsin mi?")) return;
+    if (!confirm((activeUser() ? activeUser().name + " profilinin öğünleri, ürünleri, diyet programı, alerji bilgileri ve tercihleri" : "Öğünler, ürünler, diyet programı, profil, doğruluk testleri ve tüm ayarlar") + " silinecek. Bu işlem geri alınamaz. Devam edilsin mi?")) return;
     bidilimKeys().forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
     location.hash = "#menu";
     location.reload();
@@ -3815,6 +3872,127 @@ function initProjectViews() {
   });
 }
 
+/* =========================================================
+   GİRİŞ: bu cihazdaki kişisel profiller (sunucu yok, internet gerekmez)
+   PIN yalnızca uygulama içi gizlilik kilididir; cihazdaki veriyi şifrelemez.
+   ========================================================= */
+const ACCOUNT_EMOJIS = ["🙂", "👩", "👨", "👧", "👦", "👵", "👴", "🐱"];
+const accountState = { emoji: ACCOUNT_EMOJIS[0], pinFor: null, busy: false };
+
+async function hashPin(pin, salt) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(pin), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: 100000 }, key, 256);
+  return [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function accountNameError(name, users) {
+  if (!name) return "Adını yaz.";
+  if (users.some(u => u.name.toLocaleLowerCase("tr") === name.toLocaleLowerCase("tr"))) return "Bu isimde bir profil zaten var.";
+  return "";
+}
+function guestHasData() { return USER_KEYS.some(k => k !== PREFS_KEY && localStorage.getItem(k) !== null); }
+// Ekrandaki her şey yeni kişinin verisiyle açılsın diye sayfa yenilenir.
+function enterAccount(id) {
+  try {
+    localStorage.setItem(ACTIVE_USER_KEY, id);
+    if (id === "guest") sessionStorage.removeItem(UNLOCK_KEY); else sessionStorage.setItem(UNLOCK_KEY, id);
+  } catch (e) { alert("Giriş kaydedilemedi: tarayıcı hafızasına erişilemiyor."); return; }
+  location.hash = "#menu";
+  location.reload();
+}
+function accountError(msg) { $("accountError").textContent = msg || ""; $("accountError").classList.toggle("hidden", !msg); }
+
+async function createAccount() {
+  if (accountState.busy) return;
+  const users = loadUsers(), name = $("accountName").value.trim().replace(/\s+/g, " "), pin = $("accountPin").value.trim();
+  const err = accountNameError(name, users) || (pin && !/^\d{4,6}$/.test(pin) ? "PIN 4–6 rakam olmalı ya da boş bırakılmalı." : "");
+  if (err) return accountError(err);
+  accountState.busy = true;
+  try {
+    const u = { id: makeId(), name, emoji: accountState.emoji };
+    if (pin) { u.salt = makeId() + makeId(); u.hash = await hashPin(pin, u.salt); }
+    const move = $("accountMove").checked && !$("accountMoveRow").classList.contains("hidden");
+    if (!writeJSON(USERS_KEY, [...users, u])) return;
+    if (move) for (const k of USER_KEYS) {
+      const v = localStorage.getItem(k);
+      if (v !== null) { localStorage.removeItem(k); localStorage.setItem(scopedKey(k, u.id), v); }
+    }
+    enterAccount(u.id);
+  } catch (e) { accountError("Profil oluşturulamadı: " + e.message); }
+  finally { accountState.busy = false; }
+}
+
+async function openAccount(id) {
+  const u = loadUsers().find(x => x.id === id);
+  if (!u) return;
+  if (!u.hash) return enterAccount(u.id);
+  accountState.pinFor = u.id;
+  $("pinTitle").textContent = u.emoji + " " + u.name + " için PIN";
+  $("pinInput").value = ""; $("pinError").textContent = "";
+  $("pinForm").classList.remove("hidden");
+  $("pinInput").focus();
+}
+async function submitPin() {
+  const u = loadUsers().find(x => x.id === accountState.pinFor), btn = $("pinBtn");
+  if (!u || btn.disabled) return;
+  btn.disabled = true;
+  const ok = (await hashPin($("pinInput").value.trim(), u.salt)) === u.hash;
+  if (ok) { btn.disabled = false; return enterAccount(u.id); }
+  $("pinInput").value = "";
+  $("pinError").textContent = "PIN yanlış. Tekrar dene.";
+  setTimeout(() => { btn.disabled = false; }, 1500);   // art arda denemeyi yavaşlat
+}
+function deleteAccount(id) {
+  const u = loadUsers().find(x => x.id === id);
+  if (!u || !confirm(u.name + " profili ve bu profilin tüm öğün, ürün ve programı silinecek. Bu işlem geri alınamaz. Devam edilsin mi?")) return;
+  USER_KEYS.forEach(k => localStorage.removeItem(scopedKey(k, id)));
+  writeJSON(USERS_KEY, loadUsers().filter(x => x.id !== id));
+  if (localStorage.getItem(ACTIVE_USER_KEY) === id) return enterAccount("guest");
+  renderAccount();
+}
+
+function renderAccountButton() {
+  const u = activeUser();
+  $("accountBtn").innerHTML = "<span>" + escapeHtml(u ? u.emoji : "👤") + "</span>";
+  const t = u ? u.name + " – profil" : "Giriş yap";
+  $("accountBtn").title = t; $("accountBtn").setAttribute("aria-label", t);
+}
+function renderAccount() {
+  const users = loadUsers(), cur = activeUser();
+  $("accountNow").innerHTML = cur
+    ? '<div class="alert green"><strong>' + escapeHtml(cur.emoji + " " + cur.name) + "</strong> olarak giriş yaptın.</div>"
+    : '<p class="hint" style="margin:-6px 0 12px">Alerjilerin, öğünlerin ve ürünlerin sana özel tutulsun. Verilerin bu cihazda kalır, sunucuya gönderilmez.</p>';
+  $("accountGuestBtn").textContent = cur ? "Çıkış yap" : "Misafir olarak devam et";
+  $("accountList").innerHTML = users.map(u => '<div class="account-row"><button type="button" class="account-pick" data-account="' + escapeHtml(u.id) + '"' + (cur && cur.id === u.id ? " disabled" : "") + '><span class="account-emoji">' + escapeHtml(u.emoji) + "</span><span>" + escapeHtml(u.name) + '<span class="product-meta">' + (cur && cur.id === u.id ? "Açık profil" : u.hash ? "🔒 PIN'li" : "Dokun ve gir") + "</span></span></button>"
+    + '<button type="button" class="danger" data-account-del="' + escapeHtml(u.id) + '" aria-label="' + escapeHtml(u.name) + ' profilini sil">Sil</button></div>').join("");
+  $("accountEmojis").innerHTML = ACCOUNT_EMOJIS.map(e => '<button type="button" data-emoji="' + e + '" aria-pressed="' + (e === accountState.emoji) + '">' + e + "</button>").join("");
+  $("accountMoveRow").classList.toggle("hidden", !!cur || !guestHasData());
+  $("pinForm").classList.add("hidden");
+  accountError("");
+}
+function initAccount() {
+  renderAccountButton();
+  $("accountBtn").addEventListener("click", () => { location.hash = "#account"; });
+  $("accountForm").addEventListener("submit", e => { e.preventDefault(); createAccount(); });
+  $("pinForm").addEventListener("submit", e => { e.preventDefault(); submitPin(); });
+  $("accountGuestBtn").addEventListener("click", () => enterAccount("guest"));
+  $("accountEmojis").addEventListener("click", e => {
+    const b = e.target.closest("[data-emoji]");
+    if (!b) return;
+    accountState.emoji = b.dataset.emoji;
+    $("accountEmojis").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  });
+  $("accountList").addEventListener("click", e => {
+    const p = e.target.closest("[data-account]"), d = e.target.closest("[data-account-del]");
+    if (d) deleteAccount(d.dataset.accountDel); else if (p) openAccount(p.dataset.account);
+  });
+}
+// İlk açılışta ya da PIN'li profil kilitliyken giriş ekranı gösterilir.
+function needsAccountScreen() {
+  const id = localStorage.getItem(ACTIVE_USER_KEY);
+  return !id || (id !== "guest" && !activeUser());
+}
+
 function initSettingsView() {
   initProjectViews();
   initExtraSettings();
@@ -3847,6 +4025,7 @@ const VIEW_TITLES = {
   program: "Diyet / Protein Programı",
   ask: "Beslenme Asistanı",
   quiz: "Bilgi Yarışması",
+  account: "Giriş",
   compare: "Ürün Karşılaştırma",
   week: "Haftalık Özet",
   accuracy: "Doğruluk Testi",
@@ -3868,11 +4047,12 @@ function showView(name) {
   $("headerSub").textContent = VIEW_TITLES[name];
   if (name === "menu") renderHomeToday();
   if (name === "settings") renderDataSummary();
+  if (name === "account") renderAccount();
   if (name === "compare") renderCompare();
   if (name === "week") renderWeek();
   if (name === "accuracy") renderAccuracy();
   if (name === "quiz" && !quiz.questions.length) startQuiz();
-  $("profileCard").classList.toggle("hidden", name === "settings");
+  $("profileCard").classList.toggle("hidden", name === "settings" || name === "account");
   if (name === "program") showProgram(loadProgram()); // bugünkü ilerlemeyi tazele
   if (name === "menu") updateGreeting();
   placeProfileCard(name);
@@ -3954,7 +4134,8 @@ function init() {
   initSettingsView();
   initThemeControls();
   initHomeExtras();
-  showView(location.hash.slice(1) || "menu");
+  initAccount();
+  showView(needsAccountScreen() ? "account" : location.hash.slice(1) || "menu");
 }
 
 document.addEventListener("DOMContentLoaded", init);
@@ -4050,6 +4231,24 @@ function projectTests() {
 }
 
 function runTests() {
+  const keep = activeUserId;
+  activeUserId = null;   // testler misafir anahtarlarını kullanır, sonra geri koyar
+  try { return runTestCases(); } finally { activeUserId = keep; }
+}
+function accountTests() {
+  const old = localStorage.getItem(WATER_KEY);
+  saveWater(3); activeUserId = "test1"; const fresh = loadWater(); saveWater(7); const mine = loadWater(); const keys = bidilimKeys().join(",");
+  activeUserId = null; const guest = loadWater(), guestKeys = bidilimKeys();
+  localStorage.removeItem(scopedKey(WATER_KEY, "test1"));
+  if (old === null) localStorage.removeItem(WATER_KEY); else localStorage.setItem(WATER_KEY, old);
+  return [
+    ["Giriş: kişilerin verisi ayrı tutulur", fresh + "|" + mine + "|" + guest, "0|7|3"],
+    ["Giriş: sıfırlama yalnızca o kişiyi kapsar", keys + "|" + guestKeys.some(k => k.startsWith("bidilim_u_")), "bidilim_u_test1_water_v1|false"],
+    ["Giriş: aynı isim ve boş isim reddedilir", !!accountNameError("AYŞE", [{ name: "Ayşe" }]) && !!accountNameError("", []) && !accountNameError("Ali", [{ name: "Ayşe" }]), true]
+  ];
+}
+
+function runTestCases() {
   const P_BASE = { sex: "m", age: 30, height: 180, weight: 80, activity: 1.55, meals: 4, goal: "maintain", diet: "mixed" };
   const cases = [
     ["Süt: kazein yakalanır", scanAllergens("Şeker, sodyum kazeinat, kakao", { milk: true })[0].found.length > 0, true],
@@ -4135,7 +4334,8 @@ function runTests() {
     ["Ayarlar: varsayılan tercihler", (() => { const old = localStorage.getItem(PREFS_KEY); localStorage.removeItem(PREFS_KEY); const p = loadPrefs(); if (old !== null) localStorage.setItem(PREFS_KEY, old); return JSON.stringify(p); })(), '{"waterGoal":8,"showTip":true,"speakAsk":false}'],
     ["Ayarlar: geçersiz su hedefi 8'e döner", (() => { const old = localStorage.getItem(PREFS_KEY); writeJSON(PREFS_KEY, { waterGoal: 99 }); const g = waterGoal(); savePrefs({ waterGoal: 10 }); const g2 = waterGoal(); if (old === null) localStorage.removeItem(PREFS_KEY); else localStorage.setItem(PREFS_KEY, old); return g + "|" + g2; })(), "8|10"],
     ["Ayarlar: yazı boyutu uygulanır", (() => { const old = currentFontSize(); setFontSize("bigger"); const a = currentFontSize(); setFontSize("xx"); const b = currentFontSize(); setFontSize(old); return a + "|" + b; })(), "bigger|normal"],
-    ...projectTests()
+    ...projectTests(),
+    ...accountTests()
   ];
   let pass = 0;
   for (const [name, got, want] of cases) {
