@@ -230,6 +230,7 @@
   .tile:nth-child(6) { animation-delay: .40s; }
   .tile[data-go="compare"]  { --c1: #8b5cf6; --c2: #ec4899; }
   .tile[data-go="week"]     { --c1: #0891b2; --c2: #2563eb; }
+  .tile[data-go="fridge"]   { --c1: #059669; --c2: #0891b2; }
   .tile[data-go="accuracy"] { --c1: #dc2626; --c2: #f59e0b; }
   .tile:nth-child(n+7) { animation-delay: .47s; }
   /* Karşılaştırma, haftalık özet, doğruluk testi */
@@ -248,6 +249,25 @@
   .wk-days span { flex: 1; text-align: center; }
   .wk-days .now { color: var(--text); font-weight: 700; }
   .alert.orange { background: var(--orange-bg); color: var(--orange); }
+  .sugar-box { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; }
+  .sugar-cubes { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 8px 0; }
+  .sugar-cubes i { width: 20px; height: 20px; border-radius: 4px; background: linear-gradient(135deg, #fff, #dbe2ee); border: 1px solid #9aa5b8; }
+  .sugar-cubes i.half { width: 10px; }
+  .demo-flag { text-align: center; font-weight: 700; margin-bottom: 12px; }
+  .demo-hero { font-size: 2.6rem; text-align: center; padding: 14px 0; }
+  .demo-say { font-size: 1.05rem; margin: 0 0 14px; }
+  .demo-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; position: sticky; bottom: 0; padding: 12px 0; background: var(--card); border-top: 1px solid var(--border); margin-top: 14px; }
+  .fridge-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 12px 0; border-top: 1px solid var(--border); }
+  .fridge-row:first-child { border-top: 0; }
+  .fridge-main { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
+  .fridge-main .product-meta { display: block; }
+  .fridge-badge { font-size: .82rem; font-weight: 600; padding: 4px 10px; border-radius: 999px; }
+  .fridge-badge.red { background: var(--red-bg); color: var(--red); }
+  .fridge-badge.orange { background: var(--orange-bg); color: var(--orange); }
+  .fridge-badge.green { background: var(--green-bg); color: var(--green); }
+  .fridge-tip { flex-basis: 100%; margin: 0; font-size: .85rem; }
+  .fridge-actions { flex-basis: 100%; }
+  .fridge-home a { color: inherit; font-weight: 700; white-space: nowrap; }
   .account-btn + .theme-toggle { margin-left: 0; }
   .account-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
   .account-pick { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 12px; text-align: left; }
@@ -663,6 +683,7 @@
       <p class="hero-sub">Fotoğraf çek, etiketi okut ya da programını oluştur; gerisini yapay zeka halletsin.</p>
       <div class="hero-chips"><span>🤖 Yapay zeka</span><span>🔬 Bilimsel eşikler</span><span>📱 Telefona yüklenir</span></div>
     </section>
+    <div class="alert orange fridge-home hidden" id="fridgeHome" role="status"></div>
     <section class="today" id="homeToday" aria-labelledby="today-title">
       <div class="today-head"><strong id="today-title">📅 Bugün</strong><span class="product-meta" id="todayDate"></span></div>
       <div class="today-grid">
@@ -720,6 +741,12 @@
         <span class="icon">📊</span>
         <span class="tile-text"><strong>Haftalık Özet</strong>
         <span class="desc">Son 7 günün kalorisi, suyu ve en sık çıkan uyarıları.</span></span>
+        <span class="go" aria-hidden="true">→</span>
+      </button>
+      <button type="button" class="tile" data-go="fridge">
+        <span class="icon">📅</span>
+        <span class="tile-text"><strong>Dolabım</strong>
+        <span class="desc">Son tüketim tarihlerini kaydet, yaklaşınca bildirim al.</span></span>
         <span class="go" aria-hidden="true">→</span>
       </button>
       <button type="button" class="tile" data-go="accuracy">
@@ -1061,6 +1088,35 @@
     <section class="card" aria-live="polite" id="cmpBody"></section>
   </div>
 
+  <!-- ============ SUNUM MODU ============ -->
+  <div id="view-demo" data-view class="hidden narrow">
+    <section class="card" aria-labelledby="demoTitle">
+      <div class="alert orange demo-flag">🎬 Sunum Modu · Örnek veri, canlı analiz değildir</div>
+      <div class="product-head"><h2 id="demoTitle" style="margin:0"></h2><span class="product-meta" id="demoCount"></span></div>
+      <p class="demo-say" id="demoSay"></p>
+      <div id="demoBody"></div>
+      <div class="demo-nav"><button type="button" id="demoPrev">← Geri</button><button type="button" class="primary" id="demoNext">İleri →</button></div>
+    </section>
+  </div>
+
+  <!-- ============ DOLABIM ============ -->
+  <div id="view-fridge" data-view class="hidden narrow">
+    <section class="card" aria-labelledby="fridge-baslik">
+      <h2 id="fridge-baslik">📅 Dolabım</h2>
+      <form id="fridgeForm" novalidate>
+        <div class="field"><label for="frName">Ürün</label><input id="frName" type="text" maxlength="60" autocomplete="off" placeholder="Örn: Yoğurt"></div>
+        <div class="field"><label for="frKind">Pakette ne yazıyor?</label>
+          <select id="frKind"><option value="skt">Son tüketim tarihi (SKT)</option><option value="tett">Tavsiye edilen tüketim tarihi (TETT)</option></select></div>
+        <div class="field"><label for="frDate">Tarih</label><input id="frDate" type="date"></div>
+        <p class="error" id="frError" role="alert"></p>
+        <button type="submit" class="primary">Dolaba Ekle</button>
+      </form>
+      <p class="hint">SKT çabuk bozulan ürünlerdedir ve geçince ürün tüketilmez. TETT kalite tarihidir. Paket açıldıysa ambalajdaki "açıldıktan sonra" süresi geçerlidir.</p>
+    </section>
+    <section class="card" aria-label="Bildirimler"><div id="notifyBox"></div></section>
+    <section class="card" aria-label="Dolaptaki ürünler"><div id="fridgeList"></div></section>
+  </div>
+
   <!-- ============ HAFTALIK ÖZET ============ -->
   <div id="view-week" data-view class="hidden narrow">
     <section class="card" aria-labelledby="week-baslik">
@@ -1166,6 +1222,12 @@
         <div><div class="t">🔊 Asistan yanıtlarını sesli oku</div><div class="d">Beslenme Asistanı'nın yanıtları Türkçe seslendirilir.</div></div>
         <label class="toggle"><input type="checkbox" id="speakAskToggle" aria-label="Asistan yanıtlarını sesli oku"><span></span></label>
       </div>
+    </section>
+
+    <section class="card" aria-labelledby="sunum-baslik">
+      <h2 id="sunum-baslik">🎬 Sunum Modu</h2>
+      <p class="hint" style="margin:-6px 0 12px">Uygulamayı 7 adımda örnek verilerle tanıtır. İnternet gerekmez, kayıtlarını değiştirmez.</p>
+      <button type="button" class="primary" data-go="demo">Sunumu Başlat</button>
     </section>
 
     <section class="card" aria-labelledby="veri-baslik">
@@ -1338,7 +1400,8 @@ function makeId() { return Date.now().toString(36) + Math.random().toString(36).
 
 /* Kişiye özel anahtarlar: giriş yapılmışsa "bidilim_u_<kimlik>_..." adıyla, misafirde eski adıyla tutulur. */
 const USERS_KEY = "bidilim_users_v1", ACTIVE_USER_KEY = "bidilim_user_v1", UNLOCK_KEY = "bidilim_unlocked";
-const USER_KEYS = [STORE_KEY, PROFILE_KEY, MEALS_KEY, "bidilim_water_v1", "bidilim_prefs_v1", "bidilim_program_v1"];
+const FRIDGE_KEY = "bidilim_fridge_v1";
+const USER_KEYS = [FRIDGE_KEY, STORE_KEY, PROFILE_KEY, MEALS_KEY, "bidilim_water_v1", "bidilim_prefs_v1", "bidilim_program_v1"];
 let activeUserId = null;
 function loadUsers() { const d = readJSON(USERS_KEY, []); return Array.isArray(d) ? d : []; }
 function activeUser() { return activeUserId ? loadUsers().find(u => u.id === activeUserId) || null : null; }
@@ -1405,7 +1468,7 @@ function nutrientTagClass(status) {
    ANA SAYFA: BUGÜN KARTI (kalori, öğün, su) + ASİSTAN + BİLGİ YARIŞMASI
    ========================================================= */
 const WATER_KEY = "bidilim_water_v1";
-const APP_VERSION = "v25";  // sw.js içindeki CACHE sürümüyle aynı tutulur
+const APP_VERSION = "v26";  // sw.js içindeki CACHE sürümüyle aynı tutulur
 const PREFS_KEY = "bidilim_prefs_v1";
 const FONT_KEY = "bidilim_font_v1";
 function loadPrefs() {
@@ -1683,6 +1746,8 @@ function renderAnalysis(a, compact) {
     html += '<div class="nutri-row"><span>' + escapeHtml(n.label) + ': <strong>' + val + '</strong>' + lim + '</span>'
           + '<span class="tag ' + nutrientTagClass(n.status) + '">' + escapeHtml(n.text) + '</span></div>';
   }
+
+  if (!compact) html += sugarCubes((a.nutrients.find(n => n.key === "sugar") || {}).value, "100 gramında");
 
   html += '<div class="section-title">Katkı Maddeleri (E-kodları)</div><div class="additive-box">';
   if (a.additives.length === 0) {
@@ -2144,6 +2209,8 @@ function renderFoodResult(r) {
     html += '<div class="nutri-row"><span>' + NUTR_LABELS[k][0] + '</span><strong>'
       + fmtNum(t[k], k === "calories_kcal" ? 0 : 1) + ' ' + NUTR_LABELS[k][1] + '</strong></div>';
   }
+
+  html += sugarCubes(t.sugar_g, "Bu öğünde");
 
   if (r.items && r.items.length) {
     html += '<div class="section-title">Tespit Edilen Yiyecekler</div><div class="table-wrap"><table class="item-table"><thead><tr>'
@@ -3722,9 +3789,12 @@ function renderWeek() {
     $("weekBody").innerHTML = '<div class="empty">Son 7 günde kayıt yok. Bir yemek fotoğrafı analiz ettiğinde, ürün okuttuğunda ya da su eklediğinde özetin burada oluşur.</div>';
     return;
   }
-  const p = loadProgram(), goal = p && p.targets ? Number(p.targets.calories_kcal) || 0 : 0;
+  const p = loadProgram();
+  $("weekBody").innerHTML = weekHtml(s, p && p.targets ? Number(p.targets.calories_kcal) || 0 : 0);
+}
+function weekHtml(s, goal) {
   const stat = (v, l) => '<div class="stat"><div class="v">' + v + '</div><div class="l">' + l + "</div></div>";
-  $("weekBody").innerHTML = '<div class="stat-grid">'
+  return '<div class="stat-grid">'
     + stat(s.avgKcal === null ? "–" : fmtNum(s.avgKcal, 0), "ort. kcal / gün") + stat(s.avgProtein === null ? "–" : fmtNum(s.avgProtein, 0), "ort. protein (g)")
     + stat(s.avgWater === null ? "–" : fmtNum(s.avgWater, 1), "ort. bardak su") + stat(s.meals, "kayıtlı öğün") + "</div>"
     + '<p class="hint">Ortalamalar yalnızca kayıt olan günlerden hesaplanır (öğün: ' + s.mealDays + " gün, su: " + s.waterDays + " gün).</p>"
@@ -3870,6 +3940,273 @@ function initProjectViews() {
     a.href = url; a.download = "bidilim-dogruluk-testi.csv"; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
+}
+
+/* =========================================================
+   DOLABIM: son tüketim takibi ve bildirimler
+   Ürün listesi cihazda kalır; bildirimi de sunucu değil, bu cihazdaki service worker gösterir.
+   ========================================================= */
+const NOTIFY_KEY = "bidilim_notify_v1";
+let fridgeBackground = false;   // tarayıcı, uygulama kapalıyken günlük kontrole izin verdi mi?
+
+// Sayfa ile service worker'ın ortak küçük deposu (localStorage'ı service worker okuyamaz).
+function sharedStore(mode, run) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open("bidilim", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("kv");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result, tx = db.transaction("kv", mode), req = run(tx.objectStore("kv"));
+      tx.oncomplete = () => { db.close(); resolve(req.result); };
+      tx.onerror = tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+const sharedGet = key => sharedStore("readonly", s => s.get(key));
+const sharedSet = (key, value) => sharedStore("readwrite", s => s.put(value, key));
+
+function loadFridge() { const d = readJSON(FRIDGE_KEY, []); return Array.isArray(d) ? d : []; }
+function fridgeDays(date, now) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date || "");
+  if (!m) return null;
+  const n = now ? new Date(now) : new Date(), d = new Date(+m[1], m[2] - 1, +m[3]);
+  if (d.getMonth() !== m[2] - 1) return null;
+  return Math.round((d - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5);
+}
+function fridgeStatus(item, now) {
+  const d = fridgeDays(item.date, now);
+  if (d < 0) return item.kind === "tett"
+    ? { cls: "orange", text: "Tavsiye tarihi " + -d + " gün önce geçti", tip: "Kalitesi düşmüş olabilir. Ambalajı, kokuyu ve görünüşü kontrol et; şüphedeysen tüketme." }
+    : { cls: "red", text: "Son tüketim tarihi " + -d + " gün önce geçti", tip: "Kokusu ve görünüşü normal olsa bile tüketme." };
+  return { cls: d <= 2 ? "orange" : "green", text: d === 0 ? "Bugün son gün" : d === 1 ? "Yarın son gün" : d + " gün kaldı", tip: "" };
+}
+function sortedFridge() { return loadFridge().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0); }
+
+/* ---------- Takvim: son günden bir gün önce saat 09.00 ---------- */
+function fridgeCalendar(item) {
+  const m = item.date.split("-"), d = new Date(+m[0], m[1] - 1, m[2] - 1);
+  const day = d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0");
+  return { title: item.name + ": yarın son gün", start: day + "T090000", end: day + "T091500" };
+}
+function fridgeIcs(item) {
+  const c = fridgeCalendar(item), esc = s => s.replace(/[\\;,]/g, "\\$&").replace(/\r?\n/g, " ");
+  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//BiDilim//TR", "BEGIN:VEVENT", "UID:" + item.id + "@bidilim", "DTSTAMP:" + new Date().toISOString().replace(/[-:]|\.\d+/g, ""),
+    "DTSTART:" + c.start, "DTEND:" + c.end, "SUMMARY:" + esc(c.title), "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + esc(c.title), "TRIGGER:PT0M", "END:VALARM", "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
+}
+function isAppleMobile() { return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1); }
+function addFridgeToCalendar(id) {
+  const item = loadFridge().find(x => x.id === id);
+  if (!item) return;
+  const a = document.createElement("a");
+  if (isAppleMobile()) {
+    a.href = URL.createObjectURL(new Blob([fridgeIcs(item)], { type: "text/calendar;charset=utf-8" }));
+    a.download = "bidilim-hatirlatma.ics";
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  } else {
+    const c = fridgeCalendar(item);
+    a.href = "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent(c.title) + "&dates=" + c.start + "/" + c.end;
+    a.target = "_blank"; a.rel = "noopener noreferrer";
+  }
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ---------- Bildirimler ---------- */
+function notifySupported() { return "Notification" in window && "serviceWorker" in navigator && "indexedDB" in window; }
+function notifyOn() { return notifySupported() && Notification.permission === "granted" && localStorage.getItem(NOTIFY_KEY) !== "off"; }
+
+// Listeyi service worker'ın okuyabileceği yere kopyalar ve bugünkü kontrolü ister.
+async function syncFridgeNotify() {
+  if (!notifySupported()) return;
+  try {
+    const on = notifyOn();
+    await sharedSet("fridge-items", on ? loadFridge().map(({ id, name, date }) => ({ id, name, date })) : []);
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) return;
+    fridgeBackground = false;
+    if (reg.periodicSync) {
+      try {
+        if (on) { await reg.periodicSync.register("fridge-check", { minInterval: 12 * 3600 * 1000 }); fridgeBackground = true; }
+        else await reg.periodicSync.unregister("fridge-check");
+      } catch (e) { /* uygulama yüklü değilse tarayıcı izin vermez */ }
+    }
+    if (on && reg.active) reg.active.postMessage({ type: "fridge-check" });
+    renderNotifyBox();
+  } catch (e) { console.warn("Bildirim hazırlanamadı:", e); }
+}
+async function enableNotify() {
+  if (!notifySupported()) return renderNotifyBox();
+  localStorage.setItem(NOTIFY_KEY, "on");
+  if (Notification.permission === "default") await Notification.requestPermission();
+  renderNotifyBox();
+  await syncFridgeNotify();
+}
+function renderNotifyBox() {
+  const box = $("notifyBox");
+  if (!notifySupported()) {
+    box.innerHTML = '<div class="alert gray">' + (isAppleMobile() && !isStandalone() ? "iPhone'da bildirim için önce uygulamayı ana ekrana ekle: Paylaş → Ana Ekrana Ekle." : "Bu tarayıcı bildirimi desteklemiyor.") + ' "Takvime ekle" düğmesini kullanabilirsin.</div>';
+  } else if (Notification.permission === "denied") {
+    box.innerHTML = '<div class="alert orange">Bildirim izni kapalı. Açmak için tarayıcının site ayarlarından BiDilim\'e bildirim izni ver.</div>';
+  } else if (notifyOn()) {
+    box.innerHTML = '<div class="alert green">🔔 Bildirimler açık. ' + (fridgeBackground
+      ? "Uygulama kapalıyken de kontrol edilir; saatini telefon belirler ve gecikebilir."
+      : "Bu cihazda bildirim, uygulamayı açtığında gelir.") + ' Kesin hatırlatma için "Takvime ekle"yi kullan.</div><div class="actions" style="margin-top:8px"><button type="button" data-notify="off">Bildirimleri kapat</button></div>';
+  } else {
+    box.innerHTML = '<div class="alert blue">Son tüketim tarihi yaklaşan ürünler için bildirim alabilirsin.</div><div class="actions" style="margin-top:8px"><button type="button" class="primary" data-notify="on">🔔 Bildirimlere izin ver</button></div>';
+  }
+}
+
+/* ---------- Ekran ---------- */
+function fridgeRowHtml(x, id) {
+  const s = fridgeStatus(x);
+  return '<div class="fridge-row"><div class="fridge-main"><strong>' + escapeHtml(x.name) + '</strong><span class="product-meta">' + (x.kind === "tett" ? "TETT " : "SKT ") + escapeHtml(x.date.split("-").reverse().join(".")) + '</span></div><span class="fridge-badge ' + s.cls + '">' + escapeHtml(s.text) + "</span>"
+    + (s.tip ? '<p class="fridge-tip">' + escapeHtml(s.tip) + "</p>" : "")
+    + (!id ? "" : '<div class="actions fridge-actions">' + (fridgeDays(x.date) > 1 ? '<button type="button" data-fr-cal="' + escapeHtml(id) + '">📅 Takvime ekle</button>' : "") + '<button type="button" data-fr-del="' + escapeHtml(id) + '" aria-label="' + escapeHtml(x.name) + ' ürününü çıkar">Bitti / çıkar</button></div>') + "</div>";
+}
+function renderFridge() {
+  const list = sortedFridge();
+  $("fridgeList").innerHTML = list.length ? list.map(x => fridgeRowHtml(x, x.id)).join("") : '<p class="hint" style="margin:0">Dolabın boş. Yukarıdan ilk ürününü ekle.</p>';
+  renderNotifyBox();
+}
+function renderFridgeHome() {
+  const near = sortedFridge().filter(x => fridgeDays(x.date) <= 2), el = $("fridgeHome");
+  el.classList.toggle("hidden", !near.length);
+  if (near.length) el.innerHTML = "<strong>📅 Dolabım:</strong> " + near.slice(0, 3).map(x => escapeHtml(x.name + " – " + fridgeStatus(x).text.toLocaleLowerCase("tr"))).join(", ") + (near.length > 3 ? " ve " + (near.length - 3) + " ürün daha" : "") + ' <a href="#fridge">Gör →</a>';
+}
+function fridgeInputError(name, date) {
+  if (!name) return "Ürünün adını yaz.";
+  const d = fridgeDays(date);
+  return d === null || d > 3650 || d < -3650 ? "Paketteki tarihi seç." : "";
+}
+async function addFridgeItem() {
+  const name = $("frName").value.trim(), date = $("frDate").value, err = fridgeInputError(name, date), list = loadFridge();
+  $("frError").textContent = err || (list.length >= 100 ? "En fazla 100 ürün eklenebilir." : "");
+  if ($("frError").textContent) return;
+  if (!writeJSON(FRIDGE_KEY, [...list, { id: makeId(), name, date, kind: $("frKind").value === "tett" ? "tett" : "skt" }])) return;
+  $("frName").value = ""; $("frDate").value = "";
+  renderFridge();
+  // İzin, ne işe yaradığı belli olduğu anda ve yalnızca bir kez kendiliğinden istenir.
+  if (notifySupported() && Notification.permission === "default" && !localStorage.getItem(NOTIFY_KEY)) await enableNotify();
+  else await syncFridgeNotify();
+}
+function initFridge() {
+  $("fridgeForm").addEventListener("submit", e => { e.preventDefault(); addFridgeItem(); });
+  $("fridgeList").addEventListener("click", e => {
+    const c = e.target.closest("[data-fr-cal]"), d = e.target.closest("[data-fr-del]");
+    if (c) addFridgeToCalendar(c.dataset.frCal);
+    if (d) { writeJSON(FRIDGE_KEY, loadFridge().filter(x => x.id !== d.dataset.frDel)); renderFridge(); syncFridgeNotify(); }
+  });
+  $("notifyBox").addEventListener("click", e => {
+    const b = e.target.closest("[data-notify]");
+    if (!b) return;
+    if (b.dataset.notify === "on") enableNotify();
+    else { localStorage.setItem(NOTIFY_KEY, "off"); renderNotifyBox(); syncFridgeNotify(); }
+  });
+  if (notifySupported()) { syncFridgeNotify(); navigator.serviceWorker.addEventListener("controllerchange", syncFridgeNotify); }
+}
+function fridgeTests() {
+  const now = new Date(2026, 11, 30, 23, 30), st = (date, kind) => fridgeStatus({ date, kind }, now), it = { id: "a", name: "Süt, 1 L", date: "2027-01-01" };
+  return [
+    ["Dolabım: gün sayısı yıl sonunu doğru geçer", fridgeDays("2027-01-02", now) + "|" + fridgeDays("2026-12-30", now) + "|" + fridgeDays("2026-02-31", now), "3|0|null"],
+    ["Dolabım: SKT geçince tüketme, TETT geçince kontrol et", st("2026-12-28", "skt").cls + "|" + st("2026-12-28", "tett").cls + "|" + /tüketme/.test(st("2026-12-28", "skt").tip), "red|orange|true"],
+    ["Dolabım: takvim bir gün önceye kurulur", fridgeCalendar(it).start + "|" + fridgeIcs(it).includes("SUMMARY:Süt\\, 1 L: yarın son gün"), "20261231T090000|true"],
+    ["Dolabım: boş ad ve geçersiz tarih reddedilir", !!fridgeInputError("", "2027-01-01") && !!fridgeInputError("Süt", "") && !fridgeInputError("Süt", "2027-01-01"), true]
+  ];
+}
+
+/* ---------- Kaç küp şeker? (1 küp ≈ 4 g) ---------- */
+const SUGAR_CUBE_G = 4;
+function sugarCubes(grams, basis) {
+  if (typeof grams !== "number" || !isFinite(grams) || grams < 1) return "";
+  const n = Math.round(grams / SUGAR_CUBE_G * 2) / 2, full = Math.floor(n), shown = Math.min(full, 30);
+  const text = "yaklaşık " + fmtNum(n, 1) + " küp şeker";
+  return '<div class="sugar-box"><div>🍬 <strong>' + escapeHtml(basis) + " " + text + '</strong> <span class="product-meta">(' + fmtNum(grams, 1) + ' g)</span></div><div class="sugar-cubes" role="img" aria-label="' + text + '">'
+    + "<i></i>".repeat(shown) + (n > full && full < 30 ? '<i class="half"></i>' : "") + (full > shown ? "<span>+" + (full - shown) + "</span>" : "")
+    + '</div><div class="product-meta">1 küp 4 g sayılır. Meyve ve sütün doğal şekeri de dahildir.</div></div>';
+}
+
+/* =========================================================
+   SUNUM MODU: internet ve yapay zeka gerektirmeden örnek verilerle tanıtım
+   Yemek analizi hazır örnektir; etiket, puan, karşılaştırma ve tarih sonuçlarını uygulamanın gerçek kuralları hesaplar.
+   Hiçbir örnek kullanıcının kayıtlarına eklenmez.
+   ========================================================= */
+const DEMO_PROFILE = { milk: true, diabetes: true };
+const DEMO_BISCUIT = { name: "Örnek kakaolu bisküvi", ingredients: "Buğday unu, şeker, bitkisel yağ, kakao, süt tozu, emülgatör (E322), kabartıcı (E500)", sugar: 34, salt: 0.6, satFat: 9 };
+const DEMO_CRACKER = { name: "Örnek tam tahıllı kraker", ingredients: "Tam buğday unu, ayçiçek yağı, yulaf, tuz, kabartıcı (E500)", sugar: 3, salt: 1, satFat: 1.2 };
+let demoStep = 0;
+
+function demoFood() {
+  const row = (name, portion_g, v) => Object.assign({ name, portion_g }, Object.fromEntries(NUTR_KEYS.map(k => [k, v[k] || 0])));
+  const items = [
+    row("Mercimek çorbası", 250, { calories_kcal: 150, protein_g: 8, fat_g: 4, carbs_g: 21, fiber_g: 5, sugar_g: 3, salt_g: 1.6, saturated_fat_g: 1 }),
+    row("Tam buğday ekmeği", 50, { calories_kcal: 124, protein_g: 6, fat_g: 2, carbs_g: 21, fiber_g: 3.5, sugar_g: 2, salt_g: 0.6, saturated_fat_g: 0.4 }),
+    row("Ayran", 200, { calories_kcal: 70, protein_g: 4, fat_g: 3.5, carbs_g: 5.5, sugar_g: 5.5, salt_g: 0.8, saturated_fat_g: 2.2 })
+  ];
+  const totals = Object.fromEntries(NUTR_KEYS.map(k => [k, Math.round(items.reduce((s, i) => s + i[k], 0) * 10) / 10]));
+  return { is_food: true, dish_name: "Mercimek çorbası, ekmek ve ayran", message: "", items, totals, confidence: "orta",
+    summary: "Bitkisel protein ve lif içeren, dengeli bir öğün. Çorba, ekmek ve ayranla birlikte tuz artıyor.",
+    allergen_warnings: ["Ayran süt içerir; süt alerjisi olanlar için uygun değildir."],
+    health_notes: ["Tuz miktarı tek öğün için yüksektir."], suggestions: ["Yanına salata ekle, çorbanın tuzunu azalt."] };
+}
+function demoWeek(now) {
+  const base = now ? new Date(now) : new Date(), kcal = [1650, 1820, 1540, 2050, 1700, 1610, 1480], water = {};
+  const at = i => new Date(base.getFullYear(), base.getMonth(), base.getDate() - (6 - i), 12);
+  const meals = kcal.map((k, i) => ({ date: at(i).toISOString(), result: { totals: { calories_kcal: k, protein_g: Math.round(k * .04) }, allergen_warnings: i === 3 ? ["süt"] : [] } }));
+  [5, 6, 4, 8, 7, 6, 5].forEach((w, i) => { water[todayKey(at(i))] = w; });
+  const product = i => Object.assign(analyzeProduct(DEMO_BISCUIT, DEMO_PROFILE), { date: at(i).toISOString() });
+  return weekSummary(meals, [product(1), product(4)], water, base);
+}
+function demoFridge() {
+  const day = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  return [{ name: "Süt", kind: "skt", date: day(-1) }, { name: "Yoğurt", kind: "skt", date: day(1) }, { name: "Makarna", kind: "tett", date: day(120) }];
+}
+const DEMO_STEPS = [
+  { title: "BiDilim nedir?", say: "Yediğimiz şeyin içinde ne olduğunu birkaç saniyede gösteren bir gıda güvenliği uygulaması.",
+    html: () => '<div class="demo-hero">🍽️ → 📱 → ✅</div><ul class="about-list"><li><strong>Yapay zeka</strong> yemeği fotoğraftan tanır ve besin değerlerini tahmin eder.</li><li><strong>Sabit kurallar</strong> etiketteki şeker, tuz, yağ ve alerjenleri kontrol eder; puanı yapay zeka vermez.</li><li>Alerji ve hastalık bilgisi kişiye göre uyarı üretir.</li></ul>' },
+  { title: "Yemek fotoğrafı", say: "Fotoğrafı çekiyoruz; yemekler, porsiyonlar ve besin değerleri tahmin ediliyor.",
+    html: () => '<div class="demo-hero">🍲 🍞 🥛</div>' + renderFoodResult(demoFood()) },
+  { title: "Etiket ve puan", say: "Profilde süt alerjisi ve diyabet var. Aynı ürün, bu kişi için riskli çıkıyor.",
+    html: () => { const a = analyzeProduct(DEMO_BISCUIT, DEMO_PROFILE); return '<div class="product-head"><h3>' + escapeHtml(a.name) + "</h3></div>" + scoreHtml(a) + renderAnalysis(a); } },
+  { title: "Ürün karşılaştırma", say: "İki ürünü yan yana koyup bu kişi için hangisinin daha uygun olduğunu görüyoruz.",
+    html: () => { const p = x => analyzeProduct(x, DEMO_PROFILE); return renderCompareResult(compareProducts(p(DEMO_BISCUIT), p(DEMO_CRACKER), DEMO_PROFILE)); } },
+  { title: "Haftalık özet", say: "Kayıtlar birikince hafta boyunca kalori, su ve en sık çıkan uyarılar görülüyor.", html: () => weekHtml(demoWeek(), 1800) },
+  { title: "Dolabım", say: "Son tüketim tarihi yaklaşınca haber veriyor; hem güvenlik hem gıda israfı için.", html: () => demoFridge().map(x => fridgeRowHtml(x, "")).join("") },
+  { title: "Özet", say: "Uygulama doktorun yerini tutmaz; bilinçli seçim yapmaya yardım eder.",
+    html: () => '<ul class="about-list"><li>Etiket kontrolü, puan ve Dolabım <strong>internetsiz</strong> çalışır.</li><li>Kayıtlar <strong>telefonda</strong> kalır. Analiz için gönderilen fotoğraf ve profil bilgisi yapay zeka servisine gider.</li><li>Fotoğraf sonuçları <strong>tahmindir</strong>; sapma, Doğruluk Testi ile ölçülür.</li></ul>' }
+];
+function renderDemo() {
+  const s = DEMO_STEPS[demoStep], last = demoStep === DEMO_STEPS.length - 1;
+  $("demoCount").textContent = (demoStep + 1) + " / " + DEMO_STEPS.length;
+  $("demoTitle").textContent = s.title;
+  $("demoSay").textContent = "💬 " + s.say;
+  $("demoBody").innerHTML = s.html();
+  $("demoPrev").disabled = demoStep === 0;
+  $("demoNext").textContent = last ? "Bitir" : "İleri →";
+  animateScore($("demoBody"));
+}
+function moveDemo(step) {
+  if (demoStep + step >= DEMO_STEPS.length) { location.hash = "#menu"; return; }
+  demoStep = Math.max(0, demoStep + step);
+  renderDemo();
+  window.scrollTo(0, 0);
+}
+function initDemo() {
+  $("demoNext").addEventListener("click", () => moveDemo(1));
+  $("demoPrev").addEventListener("click", () => moveDemo(-1));
+  document.addEventListener("keydown", e => {
+    if ($("view-demo").classList.contains("hidden")) return;
+    if (e.key === "ArrowRight") moveDemo(1); else if (e.key === "ArrowLeft") moveDemo(-1);
+  });
+}
+function demoTests() {
+  const before = JSON.stringify(localStorage), html = DEMO_STEPS.map(s => s.html()), p = x => analyzeProduct(x, DEMO_PROFILE), w = demoWeek(new Date(2027, 0, 3));
+  return [
+    ["Küp şeker: 34 g = 8,5 küp", (sugarCubes(34, "x").match(/<i/g) || []).length + "|" + /8,5 küp/.test(sugarCubes(34, "x")), "9|true"],
+    ["Küp şeker: değer yoksa ya da çok azsa çizilmez", sugarCubes(null, "x") + sugarCubes(0.4, "x") + sugarCubes(NaN, "x"), ""],
+    ["Küp şeker: çok yüksek değer ekranı taşırmaz", (sugarCubes(400, "x").match(/<i/g) || []).length + "|" + sugarCubes(400, "x").includes("+70"), "30|true"],
+    ["Sunum: bütün adımlar dolu ve hatasız", html.every(h => h.length > 80 && !/undefined|NaN/.test(h)), true],
+    ["Sunum: kullanıcı verisine dokunmaz", JSON.stringify(localStorage) === before, true],
+    ["Sunum: kraker önerilir, hafta 7 gün", compareProducts(p(DEMO_BISCUIT), p(DEMO_CRACKER), DEMO_PROFILE).winner + "|" + w.mealDays, "b|7"]
+  ];
 }
 
 /* =========================================================
@@ -4027,6 +4364,8 @@ const VIEW_TITLES = {
   quiz: "Bilgi Yarışması",
   account: "Giriş",
   compare: "Ürün Karşılaştırma",
+  fridge: "Dolabım",
+  demo: "Sunum Modu",
   week: "Haftalık Özet",
   accuracy: "Doğruluk Testi",
   settings: "Ayarlar"
@@ -4045,14 +4384,16 @@ function showView(name) {
     if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
   $("headerSub").textContent = VIEW_TITLES[name];
-  if (name === "menu") renderHomeToday();
+  if (name === "menu") { renderHomeToday(); renderFridgeHome(); }
+  if (name === "fridge") renderFridge();
+  if (name === "demo") { demoStep = 0; renderDemo(); }
   if (name === "settings") renderDataSummary();
   if (name === "account") renderAccount();
   if (name === "compare") renderCompare();
   if (name === "week") renderWeek();
   if (name === "accuracy") renderAccuracy();
   if (name === "quiz" && !quiz.questions.length) startQuiz();
-  $("profileCard").classList.toggle("hidden", name === "settings" || name === "account");
+  $("profileCard").classList.toggle("hidden", ["settings", "account", "fridge", "demo"].includes(name));
   if (name === "program") showProgram(loadProgram()); // bugünkü ilerlemeyi tazele
   if (name === "menu") updateGreeting();
   placeProfileCard(name);
@@ -4135,6 +4476,8 @@ function init() {
   initThemeControls();
   initHomeExtras();
   initAccount();
+  initFridge();
+  initDemo();
   showView(needsAccountScreen() ? "account" : location.hash.slice(1) || "menu");
 }
 
@@ -4335,7 +4678,9 @@ function runTestCases() {
     ["Ayarlar: geçersiz su hedefi 8'e döner", (() => { const old = localStorage.getItem(PREFS_KEY); writeJSON(PREFS_KEY, { waterGoal: 99 }); const g = waterGoal(); savePrefs({ waterGoal: 10 }); const g2 = waterGoal(); if (old === null) localStorage.removeItem(PREFS_KEY); else localStorage.setItem(PREFS_KEY, old); return g + "|" + g2; })(), "8|10"],
     ["Ayarlar: yazı boyutu uygulanır", (() => { const old = currentFontSize(); setFontSize("bigger"); const a = currentFontSize(); setFontSize("xx"); const b = currentFontSize(); setFontSize(old); return a + "|" + b; })(), "bigger|normal"],
     ...projectTests(),
-    ...accountTests()
+    ...accountTests(),
+    ...fridgeTests(),
+    ...demoTests()
   ];
   let pass = 0;
   for (const [name, got, want] of cases) {
