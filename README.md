@@ -6,7 +6,7 @@ Yapay zeka destekli yemek analizi ve gıda güvenliği uygulaması (TÜBİTAK pr
 
 ## Özellikler
 
-- **Etiket Analizi (kural tabanlı):** İçindekiler metninde gizli süt ve glüten türevlerini bulur; 100 g'daki şeker (> 15 g), tuz (> 1,5 g) ve doymuş yağ (> 5 g) eşiklerine göre uyarır; E-kodlarını listeler.
+- **Etiket Analizi (kural tabanlı):** İçindekiler metninde gizli süt ve glüten türevlerini bulur; 100 g'daki şeker (> 22,5 g), tuz (> 1,5 g) ve doymuş yağ (> 5 g) için NHS sınırlarına göre düşük/orta/yüksek değerlendirir; E-kodlarını listeler.
 - **Yemek Fotoğrafı Analizi:** Fotoğraftan kalori, protein, yağ, karbonhidrat, lif ve tuz tahmini.
 - **Canlı Kamera Asistanı:** Kameraya tutulan yemeği anlık ve sesli yorumlar; sesli soru-cevap.
 - **Diyet / Protein Programı:** Mifflin-St Jeor denklemiyle günlük enerji ve makro hedefleri; sporcular için yüksek proteinli program; yapay zeka ile örnek menü.

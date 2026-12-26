@@ -681,7 +681,7 @@
       <p class="hero-hi" id="heroGreeting">Merhaba 👋</p>
       <h1 id="hero-title">Bugün tabağında ne var?</h1>
       <p class="hero-sub">Fotoğraf çek, etiketi okut ya da programını oluştur; gerisini yapay zeka halletsin.</p>
-      <div class="hero-chips"><span>🤖 Yapay zeka</span><span>🔬 Bilimsel eşikler</span><span>📱 Telefona yüklenir</span></div>
+      <div class="hero-chips"><span>🤖 Yapay zeka</span><span>🔬 Kaynaklı sınırlar</span><span>📱 Telefona yüklenir</span></div>
     </section>
     <div class="alert orange fridge-home hidden" id="fridgeHome" role="status"></div>
     <section class="today" id="homeToday" aria-labelledby="today-title">
@@ -1249,6 +1249,9 @@
         <li><span>Yapay zeka</span><span>BiDilim sunucusu</span></li>
         <li><span>Proje</span><span>TÜBİTAK Gıda Güvenliği Projesi</span></li>
       </ul>
+      <div class="section-title">Etiket sınırları (100 g katı gıda)</div>
+      <div class="table-wrap"><table class="item-table"><thead><tr><th></th><th class="n">Düşük</th><th class="n">Yüksek</th></tr></thead><tbody id="limitRows"></tbody></table></div>
+      <p class="hint" style="margin:8px 0 0">Arası "orta" sayılır. Kaynak: <a href="https://www.nhs.uk/live-well/eat-well/food-guidelines-and-food-labels/how-to-read-food-labels/" target="_blank" rel="noopener noreferrer">NHS – Food labels</a> (Birleşik Krallık). Türkiye'ye özgü resmî bir sınır değildir.</p>
       <p class="hint" style="margin:10px 0 0">Bilgilendirme amaçlıdır; tıbbi tavsiye yerine geçmez.</p>
     </section>
   </div>
@@ -1279,10 +1282,12 @@ const ALLERGEN_RULES = {
   }
 };
 
+// Sınırlar: Birleşik Krallık ön yüz etiketleme rehberi / NHS (100 g katı gıda, toplam şeker).
+// low ve altı düşük, limit üstü yüksek, arası orta. İçeceklerin sınırları daha düşüktür.
 const NUTRIENT_RULES = [
-  { key: "sugar",  label: "Şeker",      limit: 15,  highText: "Yüksek Şeker",       profile: "diabetes" },
-  { key: "salt",   label: "Tuz",        limit: 1.5, highText: "Yüksek Tuz",         profile: "hypertension" },
-  { key: "satFat", label: "Doymuş Yağ", limit: 5,   highText: "Yüksek Doymuş Yağ",  profile: null }
+  { key: "sugar",  label: "Şeker",      low: 5,   limit: 22.5, highText: "Yüksek Şeker",       profile: "diabetes" },
+  { key: "salt",   label: "Tuz",        low: 0.3, limit: 1.5, highText: "Yüksek Tuz",         profile: "hypertension" },
+  { key: "satFat", label: "Doymuş Yağ", low: 1.5, limit: 5,   highText: "Yüksek Doymuş Yağ",  profile: null }
 ];
 
 const ADDITIVE_NAMES = {
@@ -1350,7 +1355,12 @@ function evaluateNutrients(values, profile) {
       return { key: rule.key, label: rule.label, value, limit: rule.limit,
                status: critical ? "high-critical" : "high", text: rule.highText };
     }
-    return { key: rule.key, label: rule.label, value, limit: rule.limit, status: "ok", text: "Uygun" };
+    if (value > rule.low) {
+      const watch = !!(rule.profile && profile[rule.profile]);
+      return { key: rule.key, label: rule.label, value, limit: rule.limit,
+               status: watch ? "medium-critical" : "medium", text: watch ? "Orta " + rule.label + " – dikkat" : "Orta" };
+    }
+    return { key: rule.key, label: rule.label, value, limit: rule.limit, status: "ok", text: "Düşük" };
   });
 }
 
@@ -1372,7 +1382,7 @@ function analyzeProduct(input, profile) {
     { sugar: input.sugar, salt: input.salt, satFat: input.satFat }, profile);
   const additives = detectAdditives(input.ingredients);
   const allergenHit = allergens.some(a => a.found.length > 0);
-  const nutrientHit = nutrients.some(n => n.status === "high" || n.status === "high-critical");
+  const nutrientHit = nutrients.some(isNutrientWarning);
   return {
     id: makeId(),
     name: input.name,
@@ -1460,15 +1470,16 @@ function currentProfile() {
    ETİKET ANALİZİ ARAYÜZÜ
    ========================================================= */
 
+function isNutrientWarning(n) { return n.status === "high" || n.status === "high-critical" || n.status === "medium-critical"; }
 function nutrientTagClass(status) {
-  return { "high-critical": "red", high: "orange", ok: "green", none: "gray" }[status];
+  return { "high-critical": "red", high: "orange", "medium-critical": "orange", medium: "blue", ok: "green", none: "gray" }[status];
 }
 
 /* =========================================================
    ANA SAYFA: BUGÜN KARTI (kalori, öğün, su) + ASİSTAN + BİLGİ YARIŞMASI
    ========================================================= */
 const WATER_KEY = "bidilim_water_v1";
-const APP_VERSION = "v26";  // sw.js içindeki CACHE sürümüyle aynı tutulur
+const APP_VERSION = "v27";  // sw.js içindeki CACHE sürümüyle aynı tutulur
 const PREFS_KEY = "bidilim_prefs_v1";
 const FONT_KEY = "bidilim_font_v1";
 function loadPrefs() {
@@ -1630,15 +1641,24 @@ function initHomeExtras() {
 }
 
 /* ---------- BiDilim Puanı (0-100): kural tabanlı sonuçtan basit, açıklanabilir puan ---------- */
+function scoreParts(a) {
+  const out = [], cut = { "high-critical": 20, high: 12, "medium-critical": 10, medium: 4 };
+  for (const al of a.allergens || []) if (al.found && al.found.length) out.push([al.label + " alerjeni bulundu", 40]);
+  for (const n of a.nutrients || []) if (cut[n.status]) out.push([n.label + ": " + n.text.toLocaleLowerCase("tr") + " (100 g'da " + fmt(n.value) + " g)", cut[n.status]]);
+  const adds = (a.additives || []).length;
+  if (adds) out.push([adds + " katkı maddesi (en fazla 15 puan)", Math.min(4 * adds, 15)]);
+  return out;
+}
 function productScore(a) {
-  let s = 100;
-  for (const al of a.allergens || []) if (al.found && al.found.length) s -= 40;
-  for (const n of a.nutrients || []) {
-    if (n.status === "high-critical") s -= 20;
-    else if (n.status === "high") s -= 12;
-  }
-  s -= Math.min(4 * (a.additives || []).length, 15);
-  return Math.max(0, Math.min(100, Math.round(s)));
+  return Math.max(0, Math.min(100, Math.round(scoreParts(a).reduce((s, p) => s - p[1], 100))));
+}
+function scoreWhyHtml(a) {
+  const parts = scoreParts(a), s = productScore(a), row = (l, v) => '<div class="nutri-row"><span>' + escapeHtml(l) + "</span><strong>" + v + "</strong></div>";
+  const missing = (a.nutrients || []).filter(n => n.status === "none").map(n => n.label.toLocaleLowerCase("tr"));
+  return '<details class="wk-details score-why"><summary>Bu puan nasıl hesaplandı?</summary>' + row("Başlangıç", "100") + parts.map(p => row(p[0], "−" + p[1])).join("")
+    + row("BiDilim Puanı" + (parts.reduce((x, p) => x + p[1], 0) > 100 ? " (0'ın altına inmez)" : ""), s)
+    + (missing.length ? '<p class="hint">Verisi olmayan değerler puana katılmadı: ' + escapeHtml(missing.join(", ")) + ".</p>" : "")
+    + '<p class="hint" style="margin-bottom:0">Puanı yapay zeka değil, sabit kurallar hesaplar. Düşük/orta/yüksek sınırları NHS\'nin 100 g katı gıda için kullandığı değerlerdir; içecekler için sınırlar daha düşüktür. Kaç puan düşüleceğini proje ekibi belirlemiştir.</p></details>';
 }
 function scoreInfo(s) {
   if (s >= 75) return { label: "İyi seçim", color: "var(--green)" };
@@ -1649,7 +1669,7 @@ function scoreHtml(a) {
   const s = productScore(a), info = scoreInfo(s), n = productIssues(a).length;
   return '<div class="score-wrap"><div class="score-ring" data-score="' + s + '" style="--c:' + info.color + '">'
     + '<span class="score-in">' + s + '</span></div><div><strong>BiDilim Puanı: ' + info.label + '</strong>'
-    + '<span class="product-meta">' + (n ? n + " dikkat noktası bulundu (profiline göre)." : "Profiline göre bir sorun bulunmadı.") + '</span></div></div>';
+    + '<span class="product-meta">' + (n ? n + " dikkat noktası bulundu (profiline göre)." : "Profiline göre bir sorun bulunmadı.") + '</span></div></div>' + scoreWhyHtml(a);
 }
 // Halkayı 0'dan puana kadar doldurur (hareket azaltma açıksa doğrudan gösterir).
 function animateScore(root) {
@@ -1666,7 +1686,7 @@ function animateScore(root) {
 /* ---------- Bekleme göstergesi: geçen süre + kısa beslenme ipuçları ---------- */
 const WAIT_TIPS = [
   "💡 Etikette içindekiler, miktarı en çok olandan en aza doğru sıralanır.",
-  "💡 100 g'da 15 g'dan fazla şeker \"yüksek şeker\" sayılır.",
+  "💡 100 g'da 22,5 g'dan fazla şeker \"yüksek\", 5 g ve altı \"düşük\" sayılır.",
   "💡 Günlük tuz önerisi yetişkinler için 5 g'ın altıdır.",
   "💡 \"Glükoz şurubu\", \"dekstroz\", \"maltoz\" da şekerin farklı adlarıdır.",
   "💡 Lifli yiyecekler (sebze, baklagil, tam tahıl) daha uzun tok tutar.",
@@ -1742,7 +1762,7 @@ function renderAnalysis(a, compact) {
   html += '<div class="section-title">Besin Değerleri (100 g)</div>';
   for (const n of a.nutrients) {
     const val = n.value === null ? "—" : fmt(n.value) + " g";
-    const lim = n.limit !== undefined ? ' <span class="product-meta">(sınır ' + fmt(n.limit) + ' g)</span>' : "";
+    const lim = n.limit !== undefined ? ' <span class="product-meta">(yüksek: ' + fmt(n.limit) + ' g üstü)</span>' : "";
     html += '<div class="nutri-row"><span>' + escapeHtml(n.label) + ': <strong>' + val + '</strong>' + lim + '</span>'
           + '<span class="tag ' + nutrientTagClass(n.status) + '">' + escapeHtml(n.text) + '</span></div>';
   }
@@ -2702,7 +2722,7 @@ const recipeState = { product: null, busy: false, imageSeq: 0 };
 function productIssues(a) {
   const out = [];
   for (const al of a.allergens || []) if (al.found && al.found.length) out.push(al.label + " alerjeni (" + al.found.join(", ") + ")");
-  for (const n of a.nutrients || []) if (n.status === "high" || n.status === "high-critical") out.push(n.text + " (" + fmt(n.value) + " g/100 g, sınır " + fmt(n.limit) + " g)");
+  for (const n of a.nutrients || []) if (isNutrientWarning(n)) out.push(n.text + " (" + fmt(n.value) + " g/100 g, yüksek sınırı " + fmt(n.limit) + " g)");
   if ((a.additives || []).length) out.push("katkı maddeleri: " + a.additives.map(x => x.code + (x.name ? " " + x.name : "")).join(", "));
   return out;
 }
@@ -3761,7 +3781,7 @@ function weekSummary(meals, products, water, now) {
     if (!p || !byKey[todayKey(p.date)]) continue;
     productCount++;
     for (const al of p.allergens || []) if (al.found && al.found.length) add(al.label + " alerjeni");
-    for (const n of p.nutrients || []) if (n.status === "high" || n.status === "high-critical") add(n.text);
+    for (const n of p.nutrients || []) if (isNutrientWarning(n)) add(n.text);
     if ((p.additives || []).length) add("Katkı maddesi içeren ürün");
   }
   const logged = days.filter(d => d.count), wet = days.filter(d => d.water !== null);
@@ -4190,6 +4210,7 @@ function moveDemo(step) {
   window.scrollTo(0, 0);
 }
 function initDemo() {
+  $("limitRows").innerHTML = NUTRIENT_RULES.map(x => "<tr><td>" + x.label + '</td><td class="n">' + fmt(x.low) + ' g ve altı</td><td class="n">' + fmt(x.limit) + " g üstü</td></tr>").join("");
   $("demoNext").addEventListener("click", () => moveDemo(1));
   $("demoPrev").addEventListener("click", () => moveDemo(-1));
   document.addEventListener("keydown", e => {
@@ -4600,11 +4621,13 @@ function runTestCases() {
     ["Glüten: BUĞDAY UNU (büyük harf)", scanAllergens("BUĞDAY UNU, tuz", { gluten: true })[0].found.includes("buğday"), true],
     ["Glüten: mısır nişastası", scanAllergens("mısır nişastası", { gluten: true })[0].found.includes("nişasta"), true],
     ["Profil seçili değilse tarama yok", scanAllergens("süt, buğday", {}).length, 0],
-    ["Şeker 15 → Uygun", evaluateNutrients({ sugar: 15, salt: null, satFat: null }, {})[0].status, "ok"],
-    ["Şeker 15.1 → Yüksek", evaluateNutrients({ sugar: 15.1, salt: null, satFat: null }, {})[0].status, "high"],
+    ["Şeker 5 → Düşük, 5.1 ve 22.5 → Orta", [5, 5.1, 22.5].map(v => evaluateNutrients({ sugar: v, salt: null, satFat: null }, {})[0].status).join(), "ok,medium,medium"],
+    ["Şeker 20 + diyabet → uyarı verir", isNutrientWarning(evaluateNutrients({ sugar: 20, salt: null, satFat: null }, { diabetes: true })[0]) && analyzeProduct({ name: "x", ingredients: "", sugar: 20, salt: 0, satFat: 0 }, { diabetes: true }).overall, "caution"],
+    ["Puan dökümü toplamı puana eşit", (a => 100 - scoreParts(a).reduce((s, p) => s + p[1], 0) === productScore(a) && /−40/.test(scoreWhyHtml(a)))(analyzeProduct(DEMO_BISCUIT, DEMO_PROFILE)), true],
+    ["Şeker 22.6 → Yüksek", evaluateNutrients({ sugar: 22.6, salt: null, satFat: null }, {})[0].status, "high"],
     ["Şeker yüksek + diyabet → kritik", evaluateNutrients({ sugar: 30, salt: null, satFat: null }, { diabetes: true })[0].status, "high-critical"],
     ["Tuz 1.6 → Yüksek", evaluateNutrients({ sugar: null, salt: 1.6, satFat: null }, {})[1].text, "Yüksek Tuz"],
-    ["Doymuş yağ 5 → Uygun", evaluateNutrients({ sugar: null, salt: null, satFat: 5 }, {})[2].status, "ok"],
+    ["Doymuş yağ 5 → Orta", evaluateNutrients({ sugar: null, salt: null, satFat: 5 }, {})[2].status, "medium"],
     ["Doymuş yağ 5.5 → Yüksek", evaluateNutrients({ sugar: null, salt: null, satFat: 5.5 }, {})[2].text, "Yüksek Doymuş Yağ"],
     ["Virgüllü sayı", parseAmount("1,5"), 1.5],
     ["Geçersiz sayı", Number.isNaN(parseAmount("abc")), true],
