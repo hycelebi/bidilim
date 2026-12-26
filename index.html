@@ -228,6 +228,28 @@
   .tile[data-go="quiz"]    { --c1: #eab308; --c2: #f97316; }
   .tile:nth-child(5) { animation-delay: .33s; }
   .tile:nth-child(6) { animation-delay: .40s; }
+  .tile[data-go="compare"]  { --c1: #8b5cf6; --c2: #ec4899; }
+  .tile[data-go="week"]     { --c1: #0891b2; --c2: #2563eb; }
+  .tile[data-go="accuracy"] { --c1: #dc2626; --c2: #f59e0b; }
+  .tile:nth-child(n+7) { animation-delay: .47s; }
+  /* Karşılaştırma, haftalık özet, doğruluk testi */
+  .cmp-pick, .acc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
+  .cmp-table th[scope="row"] { font-size: .85rem; color: var(--text); }
+  .cmp-table th.n { overflow-wrap: anywhere; }
+  .cmp-table .cmp-best { color: var(--green); font-weight: 700; }
+  .wk-chart { position: relative; display: flex; gap: 8px; height: 150px; margin-top: 8px; border-bottom: 1px solid var(--border); }
+  .wk-col { flex: 1; display: flex; align-items: flex-end; justify-content: center; border-radius: 6px 6px 0 0; }
+  .wk-col:hover { background: var(--gray-bg); }
+  .wk-bar { position: relative; width: 100%; max-width: 28px; background: var(--accent); border-radius: 4px 4px 0 0; }
+  .wk-bar b { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); font-size: .75rem; color: var(--text); background: var(--card); padding: 0 3px; border-radius: 4px; z-index: 1; }
+  .wk-goal { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--muted); pointer-events: none; }
+  .wk-goal span { position: absolute; left: 0; bottom: 1px; font-size: .7rem; color: var(--muted); background: var(--card); padding: 0 4px; border-radius: 4px; }
+  .wk-days { display: flex; gap: 8px; margin: 4px 0 18px; font-size: .75rem; color: var(--muted); }
+  .wk-days span { flex: 1; text-align: center; }
+  .wk-days .now { color: var(--text); font-weight: 700; }
+  .alert.orange { background: var(--orange-bg); color: var(--orange); }
+  .wk-details { margin-top: 14px; }
+  .wk-details summary { cursor: pointer; font-size: .88rem; color: var(--accent-text); padding: 6px 0; }
   /* Ana sayfa: Bugün kartı */
   .today { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; margin-bottom: 14px; box-shadow: var(--shadow); }
   .today-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
@@ -679,6 +701,24 @@
         <span class="desc">5 soruluk kısa test: etiket, alerjen ve beslenme bilgini sına.</span></span>
         <span class="go" aria-hidden="true">→</span>
       </button>
+      <button type="button" class="tile" data-go="compare">
+        <span class="icon">⚖️</span>
+        <span class="tile-text"><strong>Ürün Karşılaştırma</strong>
+        <span class="desc">İki ürünü yan yana koy; profiline göre hangisinin daha uygun olduğunu gör.</span></span>
+        <span class="go" aria-hidden="true">→</span>
+      </button>
+      <button type="button" class="tile" data-go="week">
+        <span class="icon">📊</span>
+        <span class="tile-text"><strong>Haftalık Özet</strong>
+        <span class="desc">Son 7 günün kalorisi, suyu ve en sık çıkan uyarıları.</span></span>
+        <span class="go" aria-hidden="true">→</span>
+      </button>
+      <button type="button" class="tile" data-go="accuracy">
+        <span class="icon">🎯</span>
+        <span class="tile-text"><strong>Doğruluk Testi</strong>
+        <span class="desc">Yapay zekanın tahminini gerçek değerlerle karşılaştır, ortalama sapmayı ölç.</span></span>
+        <span class="go" aria-hidden="true">→</span>
+      </button>
     </div>
     <div class="actions">
       <button type="button" data-go="settings">⚙️ Ayarlar</button>
@@ -867,6 +907,7 @@
     <section class="card" aria-labelledby="liste-baslik">
       <div class="product-head" style="margin-bottom:12px">
         <h2 id="liste-baslik" style="margin:0">Kayıtlı Ürünler <span id="savedCount" class="product-meta"></span></h2>
+        <button type="button" data-compare="">⚖️ Karşılaştır</button>
         <button type="button" class="danger hidden" id="clearAllBtn">Tümünü Sil</button>
       </div>
       <div id="savedList"></div>
@@ -988,6 +1029,65 @@
     <section class="card" aria-labelledby="quiz-baslik">
       <h2 id="quiz-baslik">🧠 Bilgi Yarışması</h2>
       <div id="quizBody" aria-live="polite"></div>
+    </section>
+  </div>
+
+  <!-- ============ ÜRÜN KARŞILAŞTIRMA ============ -->
+  <div id="view-compare" data-view class="hidden narrow">
+    <section class="card" aria-labelledby="cmp-baslik">
+      <h2 id="cmp-baslik">⚖️ Ürün Karşılaştırma</h2>
+      <p class="hint" style="margin:-6px 0 12px">Kayıtlı iki ürünü seç; şeker, tuz, doymuş yağ, katkı maddesi ve alerjenler profiline göre yan yana gelsin.</p>
+      <div class="cmp-pick">
+        <div class="field"><label for="cmpA">1. ürün</label><select id="cmpA"></select></div>
+        <div class="field"><label for="cmpB">2. ürün</label><select id="cmpB"></select></div>
+      </div>
+      <form class="barcode-row" id="cmpBarcodeForm">
+        <div class="field"><label for="cmpBarcode">Barkod numarasıyla ekle</label>
+          <input id="cmpBarcode" type="text" inputmode="numeric" maxlength="14" placeholder="Örn: 3017620422003" autocomplete="off"></div>
+        <button type="submit" id="cmpBarcodeBtn">Ekle</button>
+      </form>
+      <div class="actions" style="margin-top:10px"><button type="button" id="cmpScanBtn">📷 Yeni Ürün Okut</button></div>
+      <p class="product-meta" id="cmpStatus" aria-live="polite"></p>
+    </section>
+    <section class="card" aria-live="polite" id="cmpBody"></section>
+  </div>
+
+  <!-- ============ HAFTALIK ÖZET ============ -->
+  <div id="view-week" data-view class="hidden narrow">
+    <section class="card" aria-labelledby="week-baslik">
+      <h2 id="week-baslik">📊 Haftalık Özet</h2>
+      <div id="weekBody"></div>
+    </section>
+  </div>
+
+  <!-- ============ DOĞRULUK TESTİ ============ -->
+  <div id="view-accuracy" data-view class="hidden layout-2">
+    <section class="card" aria-labelledby="acc-baslik">
+      <h2 id="acc-baslik">🎯 Doğruluk Testi</h2>
+      <p class="hint" style="margin:-6px 0 12px">Değerleri bilinen bir yemeği tart, tabağa koyup fotoğrafla. Paketi ya da etiketi kadraja alma; yoksa tahmin değil, etiket okuma ölçülür.</p>
+      <form id="accForm" novalidate>
+        <div class="actions" style="margin-bottom:12px"><button type="button" class="primary" id="accPhotoBtn">🖼️ Fotoğraf Seç ve Tahmin Al</button>
+          <input type="file" id="accFile" accept="image/*" class="hidden"></div>
+        <div class="field"><label for="accMeal">veya kayıtlı öğünden</label><select id="accMeal"></select></div>
+        <p class="product-meta" id="accStatus" aria-live="polite"></p>
+        <div class="field"><label for="accName">Yemeğin adı</label><input id="accName" type="text" maxlength="80" autocomplete="off"></div>
+        <div class="field"><label for="accBasis">Gerçek değerler ne için?</label>
+          <select id="accBasis"><option value="100">100 g için (etiket veya besin tablosu)</option><option value="total">Fotoğraftaki yemeğin tamamı için</option></select></div>
+        <div class="field" id="accGramsField"><label for="accGrams">Tartılan miktar (g)</label><input id="accGrams" type="text" inputmode="decimal" placeholder="Örn: 180"></div>
+        <div class="acc-grid">
+          <div class="field"><label for="accKcal">Kalori (kcal)</label><input id="accKcal" type="text" inputmode="decimal"></div>
+          <div class="field"><label for="accProt">Protein (g)</label><input id="accProt" type="text" inputmode="decimal"></div>
+          <div class="field"><label for="accFat">Yağ (g)</label><input id="accFat" type="text" inputmode="decimal"></div>
+          <div class="field"><label for="accCarb">Karbonhidrat (g)</label><input id="accCarb" type="text" inputmode="decimal"></div>
+        </div>
+        <p class="error hidden" id="accError" role="alert"></p>
+        <button type="submit" class="primary">Testi Kaydet</button>
+      </form>
+    </section>
+    <section class="card" aria-labelledby="acc-sonuc">
+      <h2 id="acc-sonuc">Sonuçlar</h2>
+      <div id="accBody"></div>
+      <div class="actions" style="margin-top:12px"><button type="button" id="accCsvBtn">⬇️ Excel (CSV) indir</button><button type="button" class="danger" id="accClearBtn">Tümünü Sil</button></div>
     </section>
   </div>
 
@@ -1192,7 +1292,7 @@ const STORE_KEY = "bidilim_products_v1";
 const PROFILE_KEY = "bidilim_profile_v1";
 const MEALS_KEY = "bidilim_meals_v1";
 const API_KEY_KEY = "bidilim_apikey_v1";
-const MAX_MEALS = 30;
+const MAX_MEALS = 60;
 
 const $ = id => document.getElementById(id);
 
@@ -1251,7 +1351,7 @@ function nutrientTagClass(status) {
    ANA SAYFA: BUGÜN KARTI (kalori, öğün, su) + ASİSTAN + BİLGİ YARIŞMASI
    ========================================================= */
 const WATER_KEY = "bidilim_water_v1";
-const APP_VERSION = "v22";  // sw.js içindeki CACHE sürümüyle aynı tutulur
+const APP_VERSION = "v23";  // sw.js içindeki CACHE sürümüyle aynı tutulur
 const PREFS_KEY = "bidilim_prefs_v1";
 const FONT_KEY = "bidilim_font_v1";
 function loadPrefs() {
@@ -1263,7 +1363,18 @@ function savePrefs(patch) { return writeJSON(PREFS_KEY, Object.assign(loadPrefs(
 function waterGoal() { return loadPrefs().waterGoal; }
 function todayKey(d) { const x = d ? new Date(d) : new Date(); return x.getFullYear() + "-" + (x.getMonth() + 1) + "-" + x.getDate(); }
 function loadWater() { const w = readJSON(WATER_KEY, null); return w && w.day === todayKey() ? Math.max(0, Math.min(20, Number(w.glasses) || 0)) : 0; }
-function saveWater(n) { writeJSON(WATER_KEY, { day: todayKey(), glasses: Math.max(0, Math.min(20, n)) }); }
+// Haftalık özet için son 14 günün su kaydı da aynı anahtarda tutulur.
+function loadWaterLog() {
+  const w = readJSON(WATER_KEY, null) || {}, log = Object.assign({}, w.log);
+  if (w.day) log[w.day] = Math.max(0, Math.min(20, Number(w.glasses) || 0));
+  return log;
+}
+function saveWater(n) {
+  const g = Math.max(0, Math.min(20, n)), old = loadWaterLog(), log = {}, d = new Date();
+  for (let i = 0; i < 14; i++) { const k = todayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() - i)); if (k in old) log[k] = old[k]; }
+  log[todayKey()] = g;
+  writeJSON(WATER_KEY, { day: todayKey(), glasses: g, log });
+}
 function renderHomeToday() {
   const sum = todayTotals(loadMeals().filter(Boolean));  // Program ekranıyla aynı hesap
   const t = { meals: sum.count, kcal: Math.round(sum.calories_kcal) };
@@ -1589,6 +1700,7 @@ function handleSubmit(e) {
     + scoreHtml(result)
     + renderAnalysis(result, false)
     + altOfferHtml(result)
+    + '<div class="actions" style="margin-top:12px"><button type="button" data-compare="' + escapeHtml(result.id) + '">⚖️ Başka ürünle karşılaştır</button></div>'
     + shareButtonHtml("label");
   shareState.label = { title: result.name, text: labelShareText(result) };
   animateScore($("resultBody"));
@@ -3379,7 +3491,331 @@ function initExtraSettings() {
   renderDataSummary();
 }
 
+/* =========================================================
+   ÜRÜN KARŞILAŞTIRMA (çevrimdışı, kural tabanlı)
+   ========================================================= */
+const CMP_WORDS = { sugar: "şekeri", salt: "tuzu", satFat: "doymuş yağı" };
+const cmpState = { a: "", b: "" };
+
+// Kayıtlı ürünü güncel profile göre yeniden değerlendirir.
+function rescoreProduct(p, profile) {
+  const v = k => { const n = (p.nutrients || []).find(x => x.key === k); return n && typeof n.value === "number" ? n.value : null; };
+  const r = analyzeProduct({ name: p.name, ingredients: p.ingredients || "", sugar: v("sugar"), salt: v("salt"), satFat: v("satFat") }, profile);
+  r.id = p.id;
+  r.hasIngredients = !!String(p.ingredients || "").trim();
+  return r;
+}
+
+// Yalnızca iki üründe de bilinen değerler puanlanır; eksik bilgi bir ürüne avantaj sağlamaz.
+function compareProducts(pa, pb, profile) {
+  const a = rescoreProduct(pa, profile), b = rescoreProduct(pb, profile);
+  const val = (x, k) => x.nutrients.find(n => n.key === k).value;
+  const common = NUTRIENT_RULES.map(r => r.key).filter(k => val(a, k) !== null && val(b, k) !== null);
+  const bothIng = a.hasIngredients && b.hasIngredients;
+  const fair = x => productScore({ allergens: x.allergens, additives: bothIng ? x.additives : [], nutrients: x.nutrients.filter(n => common.includes(n.key)) });
+  const out = { a, b, common, bothIng, scoreA: fair(a), scoreB: fair(b), winner: null, reasons: [], text: "" };
+  const hit = x => x.allergens.some(al => al.found.length > 0);
+  const ha = hit(a), hb = hit(b), hasAllergy = Object.keys(ALLERGEN_RULES).some(k => profile[k]);
+  if (ha && hb) { out.text = "İki üründe de profilindeki alerjenlerden var; ikisi de sana uygun değil."; return out; }
+  if (hasAllergy && !bothIng) {
+    out.text = (ha || hb ? (ha ? a : b).name + " profilindeki alerjenlerden içeriyor. " : "")
+      + "İçindekiler bilgisi eksik olan üründe alerjen olup olmadığı bilinmiyor; bu yüzden öneri yapılamıyor.";
+    return out;
+  }
+  if (ha || hb) {
+    out.winner = ha ? "b" : "a";
+    out.reasons.push("profilindeki alerjenler içindekilerinde bulunmadı");
+  } else if (!common.length && !bothIng) {
+    out.text = "Bu iki ürünü karşılaştırmak için ortak bilgi yok. Eksik değerleri Etiket Analizi ekranından ekleyebilirsin.";
+    return out;
+  } else if (Math.abs(out.scoreA - out.scoreB) >= 5) {
+    out.winner = out.scoreA > out.scoreB ? "a" : "b";
+  } else {
+    const load = x => common.reduce((s, k) => s + val(x, k) / NUTRIENT_RULES.find(r => r.key === k).limit, 0);
+    const la = load(a), lb = load(b), max = Math.max(la, lb);
+    if (max > 0 && Math.abs(la - lb) / max > .1) out.winner = la < lb ? "a" : "b";
+  }
+  if (!out.winner) { out.text = "Bilinen değerlere göre iki ürün birbirine çok yakın."; return out; }
+  const w = out.winner === "a" ? a : b, l = out.winner === "a" ? b : a;
+  for (const k of common) {
+    const vw = val(w, k), vl = val(l, k);
+    if (vl > 0 && (vl - vw) / vl >= .1) out.reasons.push(CMP_WORDS[k] + " %" + Math.round((vl - vw) / vl * 100) + " daha az");
+  }
+  if (bothIng && w.additives.length < l.additives.length) out.reasons.push("daha az katkı maddesi içeriyor");
+  out.text = w.name + " daha uygun" + (out.reasons.length ? ": " + out.reasons.join(", ") + "." : ".")
+    + ((out.winner === "a" ? out.scoreA : out.scoreB) < 45 ? " Yine de ölçülü tüketmek gerekir." : "");
+  return out;
+}
+
+function renderCompareResult(c) {
+  const val = (x, k) => x.nutrients.find(n => n.key === k).value;
+  const cell = (txt, best) => '<td class="n' + (best ? " cmp-best" : "") + '">' + txt + (best ? " ✓" : "") + "</td>";
+  const row = (label, ta, tb, na, nb, lower) => {
+    const ok = typeof na === "number" && typeof nb === "number" && na !== nb;
+    const aBest = ok && (lower ? na < nb : na > nb);
+    return '<tr><th scope="row">' + label + "</th>" + cell(ta, aBest) + cell(tb, ok && !aBest) + "</tr>";
+  };
+  const g = v => v === null ? "Veri yok" : fmtNum(v, 2) + " g";
+  const alg = x => !x.allergens.length ? "Profil seçilmedi" : !x.hasIngredients ? "Bilinmiyor"
+    : (x.allergens.filter(al => al.found.length).map(al => "⚠️ " + al.label).join(", ") || "Bulunmadı");
+  const adds = x => !x.hasIngredients ? "Veri yok" : x.additives.length ? x.additives.length + " (" + x.additives.map(e => e.code).join(", ") + ")" : "Bulunmadı";
+  const missing = c.common.length < NUTRIENT_RULES.length || !c.bothIng;
+  return '<div class="alert ' + (c.winner ? "green" : "orange") + '"><strong>' + (c.winner ? "🏆 " : "⚖️ ") + escapeHtml(c.text) + "</strong></div>"
+    + '<div class="table-wrap"><table class="item-table cmp-table"><thead><tr><th></th><th class="n">' + escapeHtml(c.a.name) + '</th><th class="n">' + escapeHtml(c.b.name) + "</th></tr></thead><tbody>"
+    + row("BiDilim Puanı", String(c.scoreA), String(c.scoreB), c.scoreA, c.scoreB, false)
+    + NUTRIENT_RULES.map(r => row(r.label, g(val(c.a, r.key)), g(val(c.b, r.key)), val(c.a, r.key), val(c.b, r.key), true)).join("")
+    + row("Katkı maddesi", escapeHtml(adds(c.a)), escapeHtml(adds(c.b)), c.bothIng ? c.a.additives.length : null, c.bothIng ? c.b.additives.length : null, true)
+    + row("Alerjen (profilin)", escapeHtml(alg(c.a)), escapeHtml(alg(c.b)))
+    + "</tbody></table></div>"
+    + '<p class="hint" style="margin-bottom:0">Değerler 100 g içindir.' + (missing ? " Bazı bilgiler eksik; puan yalnızca iki üründe de bilinen değerlerle hesaplandı ve Etiket Analizi'ndeki puandan farklı olabilir." : "") + "</p>";
+}
+
+function renderCompare() {
+  const list = loadProducts();
+  const ids = list.map(p => p.id);
+  if (!ids.includes(cmpState.a)) cmpState.a = ids.find(i => i !== cmpState.b) || "";
+  if (!ids.includes(cmpState.b) || cmpState.b === cmpState.a) cmpState.b = ids.find(i => i !== cmpState.a) || "";
+  for (const s of ["a", "b"]) {
+    const el = $(s === "a" ? "cmpA" : "cmpB");
+    el.innerHTML = list.length ? list.map(p => '<option value="' + escapeHtml(p.id) + '">' + escapeHtml(p.name) + " · " + escapeHtml(formatDate(p.date)) + "</option>").join("") : '<option value="">Kayıtlı ürün yok</option>';
+    el.value = cmpState[s];
+    el.disabled = !list.length;
+  }
+  const a = list.find(p => p.id === cmpState.a), b = list.find(p => p.id === cmpState.b);
+  $("cmpBody").innerHTML = a && b ? renderCompareResult(compareProducts(a, b, currentProfile()))
+    : '<div class="empty">Karşılaştırmak için en az iki kayıtlı ürün gerekir. Barkod numarasıyla ekleyebilir ya da yeni ürün okutabilirsin.</div>';
+}
+
+async function addCompareBarcode() {
+  const code = cleanBarcode($("cmpBarcode").value), msg = $("cmpStatus"), btn = $("cmpBarcodeBtn");
+  if (!validBarcode(code)) { msg.textContent = "Barkod numarası geçersiz. 8 veya 13 haneli numarayı kontrol et."; return; }
+  btn.disabled = true;
+  msg.innerHTML = '<span class="spinner"></span>Ürün aranıyor…';
+  try {
+    const prod = await fetchOffProduct(code);
+    if (!prod) { msg.textContent = "Bu barkod veritabanında yok. Yeni Ürün Okut ile etiketin fotoğrafını çekebilirsin."; return; }
+    const f = productFormValues(prod);
+    const r = analyzeProduct({ name: f.name, ingredients: f.ingredients, sugar: parseAmount(f.sugar), salt: parseAmount(f.salt), satFat: parseAmount(f.satFat) }, currentProfile());
+    if (!r.ingredients && r.nutrients.every(n => n.value === null)) { msg.textContent = "Ürün bulundu ama içindekiler ve besin bilgisi kayıtlı değil."; return; }
+    const list = loadProducts();
+    list.unshift(r);
+    saveProducts(list);
+    renderSaved();
+    cmpState.b = cmpState.a; cmpState.a = r.id;
+    $("cmpBarcode").value = "";
+    msg.textContent = "✓ " + r.name + " eklendi.";
+    renderCompare();
+  } catch (err) { msg.textContent = err.message; }
+  finally { btn.disabled = false; }
+}
+
+/* =========================================================
+   HAFTALIK ÖZET (son 7 gün)
+   ========================================================= */
+function weekSummary(meals, products, water, now) {
+  const base = now ? new Date(now) : new Date();
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() - i);
+    const key = todayKey(d);
+    days.push({ key, date: d, kcal: 0, protein: 0, count: 0, water: key in water ? water[key] : null });
+  }
+  const byKey = Object.fromEntries(days.map(d => [d.key, d]));
+  const warn = {};
+  const add = k => { warn[k] = (warn[k] || 0) + 1; };
+  for (const m of meals) {
+    const d = m && m.result && m.result.totals && byKey[todayKey(m.date)];
+    if (!d) continue;
+    d.count++;
+    d.kcal += Number(m.result.totals.calories_kcal) || 0;
+    d.protein += Number(m.result.totals.protein_g) || 0;
+    if ((m.result.allergen_warnings || []).length) add("Öğünde alerjen uyarısı");
+  }
+  let productCount = 0;
+  for (const p of products) {
+    if (!p || !byKey[todayKey(p.date)]) continue;
+    productCount++;
+    for (const al of p.allergens || []) if (al.found && al.found.length) add(al.label + " alerjeni");
+    for (const n of p.nutrients || []) if (n.status === "high" || n.status === "high-critical") add(n.text);
+    if ((p.additives || []).length) add("Katkı maddesi içeren ürün");
+  }
+  const logged = days.filter(d => d.count), wet = days.filter(d => d.water !== null);
+  const avg = (l, k) => l.length ? l.reduce((s, d) => s + d[k], 0) / l.length : null;
+  return { days, mealDays: logged.length, waterDays: wet.length, meals: days.reduce((s, d) => s + d.count, 0), productCount,
+    avgKcal: avg(logged, "kcal"), avgProtein: avg(logged, "protein"), avgWater: avg(wet, "water"),
+    warnings: Object.entries(warn).sort((x, y) => y[1] - x[1]) };
+}
+
+function weekChart(days, key, goal, unit, label) {
+  const vals = days.map(d => d[key] || 0), peak = Math.max(...vals), max = Math.max(peak, goal || 0) * 1.12 || 1;
+  return '<div class="wk-chart" role="img" aria-label="' + escapeHtml(label) + '">'
+    + (goal ? '<div class="wk-goal" style="bottom:' + (goal / max * 100) + '%"><span>Hedef ' + fmtNum(goal, 0) + "</span></div>" : "")
+    + days.map((d, i) => {
+      const v = vals[i], show = v > 0 && (v === peak || i === days.length - 1);
+      const tip = d.date.toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" }) + ": " + (v ? fmtNum(v, 0) + " " + unit : "kayıt yok");
+      return '<div class="wk-col" title="' + escapeHtml(tip) + '"><div class="wk-bar" style="height:' + (v / max * 100) + '%">' + (show ? "<b>" + fmtNum(v, 0) + "</b>" : "") + "</div></div>";
+    }).join("") + '</div><div class="wk-days" aria-hidden="true">'
+    + days.map((d, i) => "<span" + (i === 6 ? ' class="now"' : "") + ">" + d.date.toLocaleDateString("tr-TR", { weekday: "short" }) + "</span>").join("") + "</div>";
+}
+
+function renderWeek() {
+  const s = weekSummary(loadMeals(), loadProducts(), loadWaterLog());
+  if (!s.meals && !s.waterDays && !s.productCount) {
+    $("weekBody").innerHTML = '<div class="empty">Son 7 günde kayıt yok. Bir yemek fotoğrafı analiz ettiğinde, ürün okuttuğunda ya da su eklediğinde özetin burada oluşur.</div>';
+    return;
+  }
+  const p = loadProgram(), goal = p && p.targets ? Number(p.targets.calories_kcal) || 0 : 0;
+  const stat = (v, l) => '<div class="stat"><div class="v">' + v + '</div><div class="l">' + l + "</div></div>";
+  $("weekBody").innerHTML = '<div class="stat-grid">'
+    + stat(s.avgKcal === null ? "–" : fmtNum(s.avgKcal, 0), "ort. kcal / gün") + stat(s.avgProtein === null ? "–" : fmtNum(s.avgProtein, 0), "ort. protein (g)")
+    + stat(s.avgWater === null ? "–" : fmtNum(s.avgWater, 1), "ort. bardak su") + stat(s.meals, "kayıtlı öğün") + "</div>"
+    + '<p class="hint">Ortalamalar yalnızca kayıt olan günlerden hesaplanır (öğün: ' + s.mealDays + " gün, su: " + s.waterDays + " gün).</p>"
+    + '<div class="section-title">Günlük kalori (kcal)</div>' + weekChart(s.days, "kcal", goal, "kcal", "Son 7 günün kalorisi")
+    + '<div class="section-title">Günlük su (bardak)</div>' + weekChart(s.days, "water", waterGoal(), "bardak", "Son 7 günün suyu")
+    + '<div class="section-title">En sık çıkan uyarılar</div>'
+    + (s.warnings.length ? s.warnings.slice(0, 5).map(([k, n]) => '<div class="nutri-row"><span>⚠️ ' + escapeHtml(k) + '</span><span class="tag orange">' + n + " kez</span></div>").join("") : '<div class="alert green">Bu hafta kayıtlı uyarı yok.</div>')
+    + '<details class="wk-details"><summary>Tablo olarak göster</summary><div class="table-wrap"><table class="item-table"><thead><tr><th>Gün</th><th class="n">Öğün</th><th class="n">kcal</th><th class="n">Protein</th><th class="n">Su</th></tr></thead><tbody>'
+    + s.days.map(d => "<tr><td>" + d.date.toLocaleDateString("tr-TR", { weekday: "short", day: "numeric", month: "short" }) + '</td><td class="n">' + d.count + '</td><td class="n">' + (d.count ? fmtNum(d.kcal, 0) : "–")
+      + '</td><td class="n">' + (d.count ? fmtNum(d.protein, 0) + " g" : "–") + '</td><td class="n">' + (d.water === null ? "–" : d.water) + "</td></tr>").join("") + "</tbody></table></div></details>";
+}
+
+/* =========================================================
+   DOĞRULUK TESTİ (yapay zeka tahmini ↔ bilinen gerçek değer)
+   ========================================================= */
+const ACC_KEY = "bidilim_accuracy_v1";
+const ACC_FIELDS = [["calories_kcal", "Kalori", "kcal", "accKcal"], ["protein_g", "Protein", "g", "accProt"], ["fat_g", "Yağ", "g", "accFat"], ["carbs_g", "Karbonhidrat", "g", "accCarb"]];
+const accState = { pred: null, name: "", busy: false };
+function loadAccuracy() { const d = readJSON(ACC_KEY, []); return Array.isArray(d) ? d : []; }
+
+function accuracyStats(list) {
+  return ACC_FIELDS.map(([k, label, unit]) => {
+    const rows = list.filter(t => t.real && typeof t.real[k] === "number" && t.pred && typeof t.pred[k] === "number");
+    const pos = rows.filter(t => t.real[k] > 0);   // gerçek değer 0 ise yüzde hesaplanamaz
+    const pct = pos.map(t => Math.abs(t.pred[k] - t.real[k]) / t.real[k] * 100);
+    const mean = l => l.length ? l.reduce((s, x) => s + x, 0) / l.length : null;
+    return { key: k, label, unit, n: rows.length, pct: mean(pct), abs: mean(rows.map(t => Math.abs(t.pred[k] - t.real[k]))),
+      within: rows.length ? rows.filter(t => t.real[k] > 0 ? Math.abs(t.pred[k] - t.real[k]) / t.real[k] <= .2 + 1e-9 : t.pred[k] <= 1).length / rows.length * 100 : null };
+  });
+}
+
+function setAccPrediction(totals, name) {
+  const pred = {};
+  for (const [k] of ACC_FIELDS) { const v = Number(totals && totals[k]); pred[k] = isFinite(v) ? v : null; }
+  accState.pred = pred;
+  if (!$("accName").value.trim()) $("accName").value = String(name || "").slice(0, 80);
+  $("accStatus").textContent = "✓ Tahmin alındı ve gizli tutuluyor. Şimdi gerçek değerleri gir; karşılaştırma kaydedince görünür.";
+}
+
+async function analyzeAccuracyFile(file) {
+  if (!file || accState.busy) return;
+  accState.busy = true; accState.pred = null;
+  $("accMeal").value = "";
+  $("accPhotoBtn").disabled = true;
+  $("accError").classList.add("hidden");
+  startWait($("accStatus"), "Yapay zeka tahmin ediyor…");
+  try {
+    const el = await fileToImage(file);
+    const r = await analyzeFoodImage(toJpeg(el, el.naturalWidth, el.naturalHeight, 1024, 0.85), "");
+    stopWait($("accStatus"));
+    if (!r.is_food) { $("accStatus").textContent = r.message || "Fotoğrafta yiyecek bulunamadı."; return; }
+    setAccPrediction(r.totals, r.dish_name);
+  } catch (err) { stopWait($("accStatus")); $("accStatus").textContent = err.message; }
+  finally { accState.busy = false; $("accPhotoBtn").disabled = false; }
+}
+
+function saveAccuracyTest() {
+  const fail = m => { $("accError").textContent = m; $("accError").classList.toggle("hidden", !m); };
+  if (!accState.pred) return fail("Önce bir fotoğraf analiz et ya da kayıtlı öğün seç.");
+  const name = $("accName").value.trim();
+  if (!name) return fail("Yemeğin adını yaz.");
+  const per100 = $("accBasis").value === "100", grams = parseAmount($("accGrams").value);
+  if (per100 && !(grams > 0)) return fail("Fotoğraftaki yemeğin tartılmış gramını gir.");
+  const real = {};
+  for (const [k, label, , id] of ACC_FIELDS) {
+    const v = parseAmount($(id).value);
+    if (Number.isNaN(v)) return fail(label + " değeri geçerli bir sayı olmalı.");
+    real[k] = v === null ? null : Math.round(v * (per100 ? grams / 100 : 1) * 10) / 10;
+  }
+  if (real.calories_kcal === null) return fail("En azından gerçek kalori değerini gir.");
+  fail("");
+  if (!writeJSON(ACC_KEY, [{ id: makeId(), date: new Date().toISOString(), name, pred: accState.pred, real }, ...loadAccuracy()])) return;
+  accState.pred = null;
+  $("accForm").reset();
+  $("accStatus").textContent = "✓ Test kaydedildi.";
+  toggleAccGrams();
+  renderAccuracy();
+}
+
+function toggleAccGrams() { $("accGramsField").classList.toggle("hidden", $("accBasis").value !== "100"); }
+
+function renderAccuracy() {
+  const list = loadAccuracy(), meals = loadMeals().filter(m => m && m.result && m.result.totals);
+  const cur = $("accMeal").value;
+  $("accMeal").innerHTML = '<option value="">' + (meals.length ? "Seç…" : "Kayıtlı öğün yok") + "</option>"
+    + meals.map(m => '<option value="' + escapeHtml(m.id) + '">' + escapeHtml(m.result.dish_name || "Öğün") + " · " + escapeHtml(formatDate(m.date)) + "</option>").join("");
+  $("accMeal").value = meals.some(m => m.id === cur) ? cur : "";
+  $("accCsvBtn").disabled = $("accClearBtn").disabled = !list.length;
+  if (!list.length) { $("accBody").innerHTML = '<div class="empty">Henüz test yok. Değerlerini bildiğin 20–30 yemekle güvenilir bir sonuç elde edersin.</div>'; return; }
+  const st = accuracyStats(list), pc = v => v === null ? "–" : "%" + fmtNum(v, 1);
+  $("accBody").innerHTML = '<div class="alert ' + (list.length < 20 ? "orange" : "blue") + '"><strong>Kaloride ortalama sapma: ' + pc(st[0].pct) + "</strong> (" + list.length + " test)"
+    + (list.length < 20 ? ". Sonucu sunmak için en az 20 test önerilir." : "") + "</div>"
+    + '<div class="table-wrap"><table class="item-table"><thead><tr><th>Besin</th><th class="n">Test</th><th class="n">Ort. sapma</th><th class="n">Ort. fark</th><th class="n">±%20 içinde</th></tr></thead><tbody>'
+    + st.map(s => "<tr><td>" + s.label + '</td><td class="n">' + s.n + '</td><td class="n">' + pc(s.pct) + '</td><td class="n">' + (s.abs === null ? "–" : fmtNum(s.abs, 1) + " " + s.unit) + '</td><td class="n">' + pc(s.within) + "</td></tr>").join("")
+    + '</tbody></table></div><p class="hint">Gerçek değeri 0 olan besinde yüzde hesaplanamaz; ort. sapmaya katılmaz, tahmin 1\'i aşarsa ±%20 dışında sayılır.</p><div class="section-title">Testler</div>'
+    + list.map(t => {
+      const k = "calories_kcal", e = t.real[k] > 0 && t.pred[k] !== null ? (t.pred[k] - t.real[k]) / t.real[k] * 100 : null;
+      return '<div class="nutri-row"><span><strong>' + escapeHtml(t.name) + '</strong><br><span class="product-meta">Tahmin ' + fmtNum(t.pred[k] === null ? NaN : t.pred[k], 0) + " · Gerçek " + fmtNum(t.real[k], 0) + ' kcal</span></span><span style="display:flex;gap:8px;align-items:center">'
+        + (e === null ? "" : '<span class="tag ' + (Math.abs(e) <= 20 ? "green" : "orange") + '">' + (e > 0 ? "+" : "") + fmtNum(e, 0) + "%</span>")
+        + '<button type="button" class="danger" data-acc-del="' + escapeHtml(t.id) + '">Sil</button></span></div>';
+    }).join("");
+}
+
+function accuracyCsv(list) {
+  const q = v => { let s = v === null || v === undefined ? "" : typeof v === "number" ? fmt(v) : String(v); if (typeof v === "string" && /^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+  const head = ["Tarih", "Yemek"];
+  ACC_FIELDS.forEach(([, l, u]) => head.push(l + " tahmin (" + u + ")", l + " gerçek (" + u + ")"));
+  return "\uFEFF" + [head, ...list.map(t => [formatDate(t.date), t.name, ...ACC_FIELDS.flatMap(([k]) => [t.pred[k], t.real[k]])])].map(r => r.map(q).join(";")).join("\r\n");
+}
+
+function initProjectViews() {
+  $("cmpA").addEventListener("change", e => { if (e.target.value === cmpState.b) cmpState.b = cmpState.a; cmpState.a = e.target.value; renderCompare(); });
+  $("cmpB").addEventListener("change", e => { if (e.target.value === cmpState.a) cmpState.a = cmpState.b; cmpState.b = e.target.value; renderCompare(); });
+  $("cmpBarcodeForm").addEventListener("submit", e => { e.preventDefault(); addCompareBarcode(); });
+  $("profileList").addEventListener("change", () => { if (!$("view-compare").classList.contains("hidden")) renderCompare(); });
+  $("view-label").addEventListener("click", e => {
+    const b = e.target.closest("[data-compare]");
+    if (!b) return;
+    if (b.dataset.compare) { cmpState.a = b.dataset.compare; cmpState.b = ""; }
+    location.hash = "#compare";
+  });
+  $("cmpScanBtn").addEventListener("click", () => { location.hash = "#label"; });
+
+  $("accPhotoBtn").addEventListener("click", () => $("accFile").click());
+  $("accFile").addEventListener("change", e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; analyzeAccuracyFile(f); });
+  $("accMeal").addEventListener("change", e => {
+    const m = loadMeals().find(x => x.id === e.target.value);
+    accState.pred = null; $("accStatus").textContent = "";
+    if (m) { $("accName").value = ""; setAccPrediction(m.result.totals, m.result.dish_name); }
+  });
+  $("accBasis").addEventListener("change", toggleAccGrams);
+  $("accForm").addEventListener("submit", e => { e.preventDefault(); if (!accState.busy) saveAccuracyTest(); });
+  $("accBody").addEventListener("click", e => {
+    const id = e.target.dataset && e.target.dataset.accDel;
+    if (!id || !confirm("Bu test silinsin mi?")) return;
+    writeJSON(ACC_KEY, loadAccuracy().filter(t => t.id !== id));
+    renderAccuracy();
+  });
+  $("accClearBtn").addEventListener("click", () => { if (confirm("Tüm doğruluk testleri silinsin mi? Bu işlem geri alınamaz.")) { writeJSON(ACC_KEY, []); renderAccuracy(); } });
+  $("accCsvBtn").addEventListener("click", () => {
+    const url = URL.createObjectURL(new Blob([accuracyCsv(loadAccuracy())], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = "bidilim-dogruluk-testi.csv"; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+}
+
 function initSettingsView() {
+  initProjectViews();
   initExtraSettings();
   if (!$("saveKeyBtn")) return;  // Ayarlar'daki anahtar bölümü kaldırıldı
   $("saveKeyBtn").addEventListener("click", () => {
@@ -3410,6 +3846,9 @@ const VIEW_TITLES = {
   program: "Diyet / Protein Programı",
   ask: "Beslenme Asistanı",
   quiz: "Bilgi Yarışması",
+  compare: "Ürün Karşılaştırma",
+  week: "Haftalık Özet",
+  accuracy: "Doğruluk Testi",
   settings: "Ayarlar"
 };
 
@@ -3428,6 +3867,9 @@ function showView(name) {
   $("headerSub").textContent = VIEW_TITLES[name];
   if (name === "menu") renderHomeToday();
   if (name === "settings") renderDataSummary();
+  if (name === "compare") renderCompare();
+  if (name === "week") renderWeek();
+  if (name === "accuracy") renderAccuracy();
   if (name === "quiz" && !quiz.questions.length) startQuiz();
   $("profileCard").classList.toggle("hidden", name === "settings");
   if (name === "program") showProgram(loadProgram()); // bugünkü ilerlemeyi tazele
@@ -3580,6 +4022,32 @@ async function runConfigCheck() {
   return { ok, checks };
 }
 
+function projectTests() {
+  const mk = (name, ingredients, sugar, salt, satFat) => analyzeProduct({ name, ingredients, sugar, salt, satFat }, {});
+  const cmp = (a, b, p) => compareProducts(a, b, p || {});
+  const now = new Date(2026, 2, 3, 12);
+  const meal = (d, kcal) => ({ date: d.toISOString(), result: { totals: { calories_kcal: kcal, protein_g: 10 } } });
+  const wk = weekSummary([meal(now, 500), meal(new Date(2026, 2, 3, 0, 5), 300), meal(new Date(2026, 1, 25, 23), 400), meal(new Date(2026, 1, 24, 23), 999)],
+    [{ ...mk("x", "E100", 40, null, null), date: now.toISOString() }], { "2026-3-3": 0, "2026-3-2": 6 }, now);
+  const T = (p, r) => ({ name: "t", date: now.toISOString(), pred: { calories_kcal: p, protein_g: 5, fat_g: 1, carbs_g: null }, real: { calories_kcal: r, protein_g: 0, fat_g: null, carbs_g: 3 } });
+  const st = accuracyStats([T(110, 100), T(150, 200)]);
+  return [
+    ["Karşılaştırma: az şekerli kazanır", (() => { const c = cmp(mk("A", "un", 30, 1, 1), mk("B", "un", 12, 1, 1)); return c.winner + "|" + c.text; })(), "b|B daha uygun: şekeri %60 daha az."],
+    ["Karşılaştırma: eksik veri avantaj sağlamaz", (() => { const c = cmp(mk("A", "un", 40, null, null), mk("B", "un", null, null, null)); return c.scoreA + "|" + c.scoreB + "|" + c.winner; })(), "100|100|null"],
+    ["Karşılaştırma: alerjenli ürün kaybeder", cmp(mk("A", "süt", 0, 0, 0), mk("B", "un", 40, 3, 9), { milk: true }).winner, "b"],
+    ["Karşılaştırma: ikisi de alerjenliyse öneri yok", cmp(mk("A", "süt", 0, 0, 0), mk("B", "peynir", 1, 0, 0), { milk: true }).winner, null],
+    ["Karşılaştırma: içindekiler yoksa alerjen önerisi yok", cmp(mk("A", "süt", 0, 0, 0), mk("B", "", 0, 0, 0), { milk: true }).winner, null],
+    ["Karşılaştırma: ad HTML olarak çalıştırılmaz", renderCompareResult(cmp(mk("<img src=x>", "un", 1, 1, 1), mk("B", "un", 20, 1, 1))).includes("<img"), false],
+    ["Hafta: ay geçişinde 7 gün toplanır", wk.days.length + "|" + wk.days[0].kcal + "|" + wk.days[6].kcal + "|" + wk.meals, "7|400|800|3"],
+    ["Hafta: ortalama yalnızca kayıtlı günlerden", wk.avgKcal + "|" + wk.avgWater, "600|3"],
+    ["Hafta: uyarılar sayılır", wk.warnings.map(w => w[0]).join(","), "Yüksek Şeker,Katkı maddesi içeren ürün"],
+    ["Hafta: su geçmişi korunur", (() => { const old = localStorage.getItem(WATER_KEY), y = new Date(); y.setDate(y.getDate() - 1); writeJSON(WATER_KEY, { day: todayKey(y), glasses: 5 }); saveWater(2); const l = loadWaterLog(); if (old === null) localStorage.removeItem(WATER_KEY); else localStorage.setItem(WATER_KEY, old); return l[todayKey(y)] + "|" + l[todayKey()]; })(), "5|2"],
+    ["Doğruluk: ortalama sapma ve ±%20", Math.round(st[0].pct * 10) / 10 + "|" + st[0].abs + "|" + st[0].within, "17.5|30|50"],
+    ["Doğruluk: gerçek 0 ise yüzde yok, eksik değer sayılmaz", [st[1].pct, st[1].abs, st[1].within, st[2].n, st[3].n].join("|"), "|5|0|0|0"],
+    ["Doğruluk: CSV Türkçe ondalık ve formül koruması", (() => { const c = accuracyCsv([{ ...T(1.5, 2), name: "=1+1" }]); return c.includes('"1,5"') && c.includes("\"'=1+1\""); })(), true]
+  ];
+}
+
 function runTests() {
   const P_BASE = { sex: "m", age: 30, height: 180, weight: 80, activity: 1.55, meals: 4, goal: "maintain", diet: "mixed" };
   const cases = [
@@ -3665,7 +4133,8 @@ function runTests() {
     ["Yarışma: puan yorumu", [quizComment(5, 5), quizComment(1, 5)].every(Boolean) && quizComment(5, 5).includes("Kusursuz"), true],
     ["Ayarlar: varsayılan tercihler", (() => { const old = localStorage.getItem(PREFS_KEY); localStorage.removeItem(PREFS_KEY); const p = loadPrefs(); if (old !== null) localStorage.setItem(PREFS_KEY, old); return JSON.stringify(p); })(), '{"waterGoal":8,"showTip":true,"speakAsk":false}'],
     ["Ayarlar: geçersiz su hedefi 8'e döner", (() => { const old = localStorage.getItem(PREFS_KEY); writeJSON(PREFS_KEY, { waterGoal: 99 }); const g = waterGoal(); savePrefs({ waterGoal: 10 }); const g2 = waterGoal(); if (old === null) localStorage.removeItem(PREFS_KEY); else localStorage.setItem(PREFS_KEY, old); return g + "|" + g2; })(), "8|10"],
-    ["Ayarlar: yazı boyutu uygulanır", (() => { const old = currentFontSize(); setFontSize("bigger"); const a = currentFontSize(); setFontSize("xx"); const b = currentFontSize(); setFontSize(old); return a + "|" + b; })(), "bigger|normal"]
+    ["Ayarlar: yazı boyutu uygulanır", (() => { const old = currentFontSize(); setFontSize("bigger"); const a = currentFontSize(); setFontSize("xx"); const b = currentFontSize(); setFontSize(old); return a + "|" + b; })(), "bigger|normal"],
+    ...projectTests()
   ];
   let pass = 0;
   for (const [name, got, want] of cases) {
