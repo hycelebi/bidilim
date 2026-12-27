@@ -574,6 +574,8 @@
   .bubble { white-space: pre-line; }
 
   /* Ürün tanıma (barkod + fotoğraf) */
+  .tr-hit { display: block; width: 100%; text-align: left; margin-bottom: 6px; overflow-wrap: anywhere; }
+  .tr-hit .product-meta { display: block; font-weight: 400; }
   .barcode-row { display: flex; gap: 8px; align-items: flex-end; }
   .barcode-row .field { flex: 1; margin: 0; }
   .barcode-row button { flex-shrink: 0; }
@@ -889,6 +891,14 @@
         </div>
         <button type="button" id="barcodeLookupBtn">Ara</button>
       </div>
+      <form class="barcode-row" id="trSearchForm" style="margin-top:10px">
+        <div class="field">
+          <label for="trSearch">Türk ürünlerinde ada göre ara</label>
+          <input id="trSearch" type="search" maxlength="60" placeholder="Örn: ülker çikolata" autocomplete="off">
+        </div>
+        <button type="submit">Ara</button>
+      </form>
+      <div id="trResults" aria-live="polite" style="margin-top:8px"></div>
       <p class="error hidden" id="scanError" role="alert"></p>
       <p class="product-meta" id="scanStatus" aria-live="polite"></p>
       <div id="productInfo" class="hidden"></div>
@@ -1247,6 +1257,7 @@
         <li><span>Uygulama</span><span>BiDilim</span></li>
         <li><span>Sürüm</span><span id="appVersion">–</span></li>
         <li><span>Yapay zeka</span><span>BiDilim sunucusu</span></li>
+        <li><span>Ürün verisi</span><span><a href="https://tr.openfoodfacts.org" target="_blank" rel="noopener noreferrer">Open Food Facts</a> (ODbL)</span></li>
         <li><span>Proje</span><span>TÜBİTAK Gıda Güvenliği Projesi</span></li>
       </ul>
       <div class="section-title">Etiket sınırları (100 g katı gıda)</div>
@@ -1325,14 +1336,20 @@ function findKeyword(normText, keyword) {
   return false;
 }
 
+// Alerjen kelimeleri Türkçe aranır. Liste yoksa ya da Türkçe değilse "bulunamadı" demek yanlış güven verir.
+function hasTurkishIngredients(text) {
+  const list = String(text || "").split("\n").filter(l => !/^(Alerjen bilgisi|Eser miktarda içerebilir|Katkı maddeleri):/.test(l)).join(" ");
+  return /[ışğİŞĞ]/.test(list) || /(^|[^a-z0-9])(seker|tuz|sut|sutu|su|un|unu|yag|yagi|pirinc|findik|fistik|yumurta|bugday|misir|domates|biber|kakao|maya|nane|limon)(?![a-z0-9])/.test(foldTr(list));
+}
 function scanAllergens(ingredients, profile) {
+  const readable = hasTurkishIngredients(ingredients);
   const norm = normalizeText(ingredients);
   const results = [];
   for (const key of Object.keys(ALLERGEN_RULES)) {
     if (!profile[key]) continue;
     const rule = ALLERGEN_RULES[key];
     const found = rule.keywords.filter(kw => findKeyword(norm, kw));
-    results.push({ key, label: rule.label, found });
+    results.push({ key, label: rule.label, found, unknown: !found.length && !readable });
   }
   return results;
 }
@@ -1390,7 +1407,7 @@ function analyzeProduct(input, profile) {
     date: new Date().toISOString(),
     profile: { ...profile },
     allergens, nutrients, additives,
-    overall: allergenHit ? "risk" : (nutrientHit ? "caution" : "ok")
+    overall: allergenHit ? "risk" : (nutrientHit ? "caution" : (allergens.some(a => a.unknown) ? "unknown" : "ok"))
   };
 }
 
@@ -1479,7 +1496,7 @@ function nutrientTagClass(status) {
    ANA SAYFA: BUGÜN KARTI (kalori, öğün, su) + ASİSTAN + BİLGİ YARIŞMASI
    ========================================================= */
 const WATER_KEY = "bidilim_water_v1";
-const APP_VERSION = "v27";  // sw.js içindeki CACHE sürümüyle aynı tutulur
+const APP_VERSION = "v28";  // sw.js içindeki CACHE sürümüyle aynı tutulur
 const PREFS_KEY = "bidilim_prefs_v1";
 const FONT_KEY = "bidilim_font_v1";
 function loadPrefs() {
@@ -1658,6 +1675,7 @@ function scoreWhyHtml(a) {
   return '<details class="wk-details score-why"><summary>Bu puan nasıl hesaplandı?</summary>' + row("Başlangıç", "100") + parts.map(p => row(p[0], "−" + p[1])).join("")
     + row("BiDilim Puanı" + (parts.reduce((x, p) => x + p[1], 0) > 100 ? " (0'ın altına inmez)" : ""), s)
     + (missing.length ? '<p class="hint">Verisi olmayan değerler puana katılmadı: ' + escapeHtml(missing.join(", ")) + ".</p>" : "")
+    + ((a.allergens || []).some(x => x.unknown) ? '<p class="hint">Alerjen bilgisi eksik olduğu için puana katılmadı; yüksek puan "alerjen yok" demek değildir.</p>' : "")
     + '<p class="hint" style="margin-bottom:0">Puanı yapay zeka değil, sabit kurallar hesaplar. Düşük/orta/yüksek sınırları NHS\'nin 100 g katı gıda için kullandığı değerlerdir; içecekler için sınırlar daha düşüktür. Kaç puan düşüleceğini proje ekibi belirlemiştir.</p></details>';
 }
 function scoreInfo(s) {
@@ -1669,7 +1687,7 @@ function scoreHtml(a) {
   const s = productScore(a), info = scoreInfo(s), n = productIssues(a).length;
   return '<div class="score-wrap"><div class="score-ring" data-score="' + s + '" style="--c:' + info.color + '">'
     + '<span class="score-in">' + s + '</span></div><div><strong>BiDilim Puanı: ' + info.label + '</strong>'
-    + '<span class="product-meta">' + (n ? n + " dikkat noktası bulundu (profiline göre)." : "Profiline göre bir sorun bulunmadı.") + '</span></div></div>' + scoreWhyHtml(a);
+    + '<span class="product-meta">' + (n ? n + " dikkat noktası bulundu (profiline göre)." : (a.allergens || []).some(x => x.unknown) ? "Alerjen bilgisi eksik; paketi kontrol et." : "Profiline göre bir sorun bulunmadı.") + '</span></div></div>' + scoreWhyHtml(a);
 }
 // Halkayı 0'dan puana kadar doldurur (hareket azaltma açıksa doğrudan gösterir).
 function animateScore(root) {
@@ -1717,7 +1735,8 @@ const shareState = {};
 function labelShareText(a) {
   const s = productScore(a), issues = productIssues(a);
   return "🏷️ " + a.name + "\nBiDilim Puanı: " + s + "/100 (" + scoreInfo(s).label + ")"
-    + (issues.length ? "\n" + issues.map(x => "• " + x).join("\n") : "\n✓ Profiline göre sorun bulunmadı.")
+    + (issues.length ? "\n" + issues.map(x => "• " + x).join("\n") : a.overall === "unknown" ? "" : "\n✓ Profiline göre sorun bulunmadı.")
+    + ((a.allergens || []).some(x => x.unknown) ? "\n? Alerjen bilgisi eksik; paketi kontrol et." : "")
     + "\n\nBiDilim ile analiz edildi.";
 }
 function foodShareText(f) {
@@ -1753,6 +1772,8 @@ function renderAnalysis(a, compact) {
       if (al.found.length) {
         html += '<div class="alert red"><strong>⚠ ' + escapeHtml(al.label) + ' riski!</strong> Bulunan ifadeler: '
               + al.found.map(escapeHtml).join(", ") + '</div>';
+      } else if (al.unknown) {
+        html += '<div class="alert orange"><strong>? ' + escapeHtml(al.label) + ' bilinmiyor.</strong> Okunabilir Türkçe içindekiler listesi yok. Paketin üzerini kontrol et.</div>';
       } else {
         html += '<div class="alert green">✓ ' + escapeHtml(al.label) + ' içeren ifade bulunamadı.</div>';
       }
@@ -1788,6 +1809,7 @@ function renderAnalysis(a, compact) {
 function overallTag(a) {
   if (a.overall === "risk") return '<span class="tag red">Alerjen Riski</span>';
   if (a.overall === "caution") return '<span class="tag orange">Dikkat</span>';
+  if (a.overall === "unknown") return '<span class="tag gray">Alerjen bilinmiyor</span>';
   return '<span class="tag green">Uygun</span>';
 }
 
@@ -2248,10 +2270,13 @@ function renderFoodResult(r) {
   return html;
 }
 
+// Kısa yanıt istenir: kalabalık sofralarda uzun liste sunucunun 28 sn sınırını aşıyordu.
+const FOOD_HINT = "\nBu yemeğin besin analizini yap. Yemek Türkiye'den olabilir: üstü yoğurt ve sosla kaplı tabakta altta mantı parçaları, yarılmış patlıcanda kıymalı iç (karnıyarık) olup olmadığına bak; emin değilsen güveni düşük ver."
+  + " Hızlı ve kısa yanıtla: en fazla 6 kalem yaz, benzer küçük yiyecekleri tek kalemde topla; özet en fazla 2 cümle, her listede en fazla 2 kısa madde.";
 async function analyzeFoodImage(img, note) {
   const text = profileText()
     + (note ? "\nKullanıcının ek bilgisi: " + note : "")
-    + "\nBu yemeğin ayrıntılı besin analizini yap.";
+    + FOOD_HINT;
   return callClaude("food", {
     system: SYSTEM_PROMPT,
     content: [imageBlock(img.base64), { type: "text", text }],
@@ -2548,10 +2573,101 @@ function setScanBusy(on, text) {
 }
 
 // Barkodla veritabanında arar; bulunamazsa null döner.
+/* ---------- Türk ürünleri: cihazda aranan liste (products-tr.json, Open Food Facts, ODbL) ---------- */
+const trDb = { items: null, loading: null, date: "" };
+function foldTr(s) {
+  return String(s || "").toLocaleLowerCase("tr").replace(/ı/g, "i").replace(/ş/g, "s").replace(/ğ/g, "g").replace(/ç/g, "c").replace(/ö/g, "o").replace(/ü/g, "u")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+}
+function loadTrProducts() {
+  if (trDb.items) return Promise.resolve(trDb.items);
+  if (!trDb.loading) trDb.loading = fetch("products-tr.json").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
+    trDb.date = d.date || "";
+    trDb.items = d.items.map(row => ({ row, key: " " + foldTr(row[2] + " " + row[1] + " " + row[3]) }));
+    return trDb.items;
+  }).catch(() => { trDb.loading = null; throw new AIError("Ürün listesi yüklenemedi. İnternete bağlanıp tekrar dene."); });
+  return trDb.loading;
+}
+// Yazılan her kelime, ürünün adı ya da markasındaki bir kelimenin başıyla eşleşmeli.
+function searchTrProducts(items, query, limit) {
+  const words = foldTr(query).split(" ").filter(Boolean);
+  if (!words.length || words.join("").length < 2) return { total: 0, hits: [] };
+  const found = [];
+  for (const it of items) {
+    if (!words.every(w => it.key.includes(" " + w))) continue;
+    const v = it.row[4], full = (v[5] !== null ? 2 : 0) + (it.row[5] ? 2 : 0);
+    const exact = words.filter(w => (it.key + " ").includes(" " + w + " ")).length;
+    found.push([exact * 3 + full - it.key.length / 100, it.row]);
+  }
+  found.sort((a, b) => b[0] - a[0]);
+  return { total: found.length, hits: found.slice(0, limit || 20).map(f => f[1]) };
+}
+function trToProduct(row) {
+  const [code, name, brand, quantity, v, ingredients, al, tr, ad] = row;
+  const names = s => s ? s.split(",").map(t => OFF_ALLERGENS["en:" + t]).filter(Boolean) : [];
+  return {
+    source: "off", barcode: code, name, brand, quantity, image: "", ingredients,
+    per100: { calories_kcal: v[0], protein_g: v[1], fat_g: v[2], saturated_fat_g: v[3], carbs_g: v[4], sugar_g: v[5], fiber_g: v[6], salt_g: v[7] },
+    nutriscore: "", nova: null, allergens: names(al), traces: names(tr), additives: ad ? ad.split(",") : [],
+    valuesNote: "Bilgiler Open Food Facts'ten alınan cihazdaki listeden geldi" + (trDb.date ? " (" + trDb.date + ")" : "") + ". Gönüllülerin girdiği verilerdir; paketle karşılaştır.",
+    confidence: null, notes: ""
+  };
+}
+async function findTrBarcode(code) {
+  const it = (await loadTrProducts()).find(x => x.row[0] === code);
+  return it ? trToProduct(it.row) : null;
+}
+async function runTrSearch() {
+  const box = $("trResults"), q = $("trSearch").value;
+  if (foldTr(q).length < 2) { box.innerHTML = '<p class="hint">En az 2 harf yaz. Örn: ülker çikolata</p>'; return; }
+  box.innerHTML = '<p class="product-meta"><span class="spinner"></span>Aranıyor…</p>';
+  try {
+    const r = searchTrProducts(await loadTrProducts(), q, 20);
+    if ($("trSearch").value !== q) return;
+    box.innerHTML = r.total ? '<p class="product-meta">' + r.total.toLocaleString("tr-TR") + " ürün bulundu" + (r.total > 20 ? ", ilk 20'si gösteriliyor. Marka ya da çeşit ekleyerek daralt." : ".") + "</p>"
+      + r.hits.map(h => '<button type="button" class="tr-hit" data-tr="' + escapeHtml(h[0]) + '"><strong>' + escapeHtml(h[1]) + '</strong><span class="product-meta">' + escapeHtml([h[2], h[3], h[4][5] !== null ? "şeker " + fmtNum(h[4][5], 1) + " g" : "", h[5] ? "" : "içindekiler yok"].filter(Boolean).join(" · ")) + "</span></button>").join("")
+      : '<p class="hint">Listede yok. Paketin arka yüzünün fotoğrafını çek; yapay zeka etiketi okusun.</p>';
+  } catch (e) { box.innerHTML = '<p class="error">' + escapeHtml(e.message) + "</p>"; }
+}
+function initTrSearch() {
+  let t = null;
+  $("trSearch").addEventListener("input", () => { clearTimeout(t); t = setTimeout(runTrSearch, 250); });
+  $("trSearchForm").addEventListener("submit", e => { e.preventDefault(); clearTimeout(t); runTrSearch(); });
+  $("trResults").addEventListener("click", async e => {
+    const b = e.target.closest("[data-tr]");
+    if (!b) return;
+    setScanError("");
+    const p = await findTrBarcode(b.dataset.tr);
+    if (!p) return;
+    $("trResults").innerHTML = "";
+    showProduct(p);
+    setScanStatus("✓ " + p.name + " listeden açıldı.");
+  });
+}
+function trTests() {
+  const mk = (c, n, b, s, i) => { const row = [c, n, b, "100 g", [500, 5, 20, 10, 60, s, 2, .3], i, "milk,gluten", "nuts", "E322"]; return { row, key: " " + foldTr(b + " " + n + " 100 g") }; };
+  const db = [mk("1", "Çikolatalı Gofret", "Ülker", 40, "şeker, süt tozu"), mk("2", "Yarım Yağlı Süt", "Pınar", 4.7, "süt"), mk("3", "Burçak", "Eti", null, "")];
+  const ids = q => searchTrProducts(db, q).hits.map(h => h[0]).join(), p = trToProduct(db[0].row);
+  const un = t => { const a = analyzeProduct({ name: "x", ingredients: t, sugar: 1, salt: 0, satFat: 0 }, { gluten: true }); return a.overall + (/✓ Glüten/.test(renderAnalysis(a, true)) ? "+yeşil" : ""); };
+  return [
+    ["Alerjen: liste yoksa ya da yabancı dildeyse 'bilinmiyor'", [un(""), un("Wheat flour, sugar, salt"), un("Alerjen bilgisi: süt."), un("Süt, şeker, tuz"), un("Buğday unu")].join(), "unknown,unknown,unknown,ok+yeşil,risk"],
+    ["Türk ürünleri: Türkçe harf ve sıra fark etmez", [ids("ulker cikolata"), ids("GOFRET ÜLKER"), ids("pinar sut"), ids("PINAR SÜT")].join("|"), "1|1|2|2"],
+    ["Türk ürünleri: kelime ortası ve kısa arama eşleşmez", ids("ofret") + ids("a") + ids("  "), ""],
+    ["Türk ürünleri: kayıt analiz biçimine çevrilir", p.allergens.join() + "|" + p.traces.join() + "|" + productFormValues(p).sugar + "|" + analyzeProduct({ name: "x", ingredients: productFormValues(p).ingredients, sugar: 40, salt: 0, satFat: 0 }, { gluten: true }).overall, "süt,glüten|sert kabuklu yemiş|40|risk"]
+  ];
+}
+
 async function lookupBarcode(code) {
   $("barcodeInput").value = code;
   setScanBusy(true, "Barkod " + code + " ürün veritabanında aranıyor…");
-  try { return await fetchOffProduct(code); }
+  // Önce güncel kayıt; ulaşılamazsa ya da yoksa cihazdaki Türk ürünleri listesi.
+  try {
+    let prod = null, err = null;
+    try { prod = await fetchOffProduct(code); } catch (e) { err = e; }
+    if (!prod) prod = await findTrBarcode(code).catch(() => null);
+    if (!prod && err) throw err;
+    return prod;
+  }
   finally { setScanBusy(false); }
 }
 
@@ -2727,7 +2843,7 @@ function productIssues(a) {
   return out;
 }
 
-function needsAlternative(a) { return !!a && (a.overall !== "ok" || (a.additives || []).length > 0); }
+function needsAlternative(a) { return !!a && (!["ok", "unknown"].includes(a.overall) || (a.additives || []).length > 0); }
 
 function altOfferHtml(a) {
   if (!needsAlternative(a)) return "";
@@ -3647,7 +3763,7 @@ function rescoreProduct(p, profile) {
   const v = k => { const n = (p.nutrients || []).find(x => x.key === k); return n && typeof n.value === "number" ? n.value : null; };
   const r = analyzeProduct({ name: p.name, ingredients: p.ingredients || "", sugar: v("sugar"), salt: v("salt"), satFat: v("satFat") }, profile);
   r.id = p.id;
-  r.hasIngredients = !!String(p.ingredients || "").trim();
+  r.hasIngredients = hasTurkishIngredients(p.ingredients);
   return r;
 }
 
@@ -3701,8 +3817,8 @@ function renderCompareResult(c) {
     return '<tr><th scope="row">' + label + "</th>" + cell(ta, aBest) + cell(tb, ok && !aBest) + "</tr>";
   };
   const g = v => v === null ? "Veri yok" : fmtNum(v, 2) + " g";
-  const alg = x => !x.allergens.length ? "Profil seçilmedi" : !x.hasIngredients ? "Bilinmiyor"
-    : (x.allergens.filter(al => al.found.length).map(al => "⚠️ " + al.label).join(", ") || "Bulunmadı");
+  const alg = x => !x.allergens.length ? "Profil seçilmedi" : !x.hasIngredients && !x.allergens.some(al => al.found.length) ? "Bilinmiyor"
+    : (x.allergens.filter(al => al.found.length).map(al => "⚠️ " + al.label).join(", ") || (x.allergens.some(al => al.unknown) ? "? Bilinmiyor" : "Bulunmadı"));
   const adds = x => !x.hasIngredients ? "Veri yok" : x.additives.length ? x.additives.length + " (" + x.additives.map(e => e.code).join(", ") + ")" : "Bulunmadı";
   const missing = c.common.length < NUTRIENT_RULES.length || !c.bothIng;
   return '<div class="alert ' + (c.winner ? "green" : "orange") + '"><strong>' + (c.winner ? "🏆 " : "⚖️ ") + escapeHtml(c.text) + "</strong></div>"
@@ -4490,6 +4606,7 @@ function init() {
 
   initLabelView();
   initScanView();
+  initTrSearch();
   initPhotoView();
   initLiveView();
   initProgramView();
@@ -4703,7 +4820,8 @@ function runTestCases() {
     ...projectTests(),
     ...accountTests(),
     ...fridgeTests(),
-    ...demoTests()
+    ...demoTests(),
+    ...trTests()
   ];
   let pass = 0;
   for (const [name, got, want] of cases) {

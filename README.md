@@ -28,3 +28,7 @@ Kodda API anahtarı yoktur. Netlify'da yapay zeka, Netlify ortam değişkeni `NV
 Testler: tarayıcı konsolunda `runTests()`. Yayınlama adımları: [YAYINLAMA.md](YAYINLAMA.md).
 
 > Yapay zeka değerleri tahminidir; tıbbi tavsiye yerine geçmez.
+
+## Türk ürünleri listesi
+
+`products-tr.json` dosyası [Open Food Facts](https://world.openfoodfacts.org) verisinden (27 Aralık 2026) ayrılmıştır ve [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) lisansıyla paylaşılır. Türkiye'de satılan ya da barkodu 868/869 ile başlayan 18.520 ürün içerir. Veriler gönüllülerce girilmiştir; ürünlerin yaklaşık dörtte birinde içindekiler listesi vardır ve bunların çoğu Türkçe değildir. Bu ürünlerde uygulama alerjeni "bilinmiyor" olarak gösterir.

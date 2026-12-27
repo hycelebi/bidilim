@@ -1,6 +1,6 @@
 // BiDilim service worker: uygulama dosyalarını önbelleğe alır, internet yokken de açılmasını sağlar.
 // Uygulamayı güncellediğinizde CACHE adındaki sürüm numarasını artırın (v1 → v2).
-const CACHE = "bidilim-v27";
+const CACHE = "bidilim-v28";
 const ASSETS = [
   "./",
   "./index.html",
@@ -12,7 +12,10 @@ const ASSETS = [
 ];
 
 self.addEventListener("install", event => {
-  event.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then(async c => {
+    await c.addAll(ASSETS);
+    await c.add("./products-tr.json").catch(() => {});   // büyük liste inemezse uygulama yine kurulsun
+  }).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", event => {
