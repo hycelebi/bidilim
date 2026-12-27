@@ -98,17 +98,19 @@ export default async (req, context) => {
   return raceProviders(nvidiaKey, apiKey, body.kind, kindCfg, checked.content);
 };
 
-// Önce NVIDIA denenir. HEDGE_MS içinde yanıt gelmezse (ya da hata gelirse) Claude da başlatılır;
+// Önce NVIDIA denenir (fotoğrafta Claude ile aynı anda başlar: hedgeImageMs). hedgeMs içinde yanıt gelmezse (ya da hata gelirse) Claude da başlatılır;
 // ilk başarılı yanıt kullanılır, diğer istek iptal edilir. Böylece yavaş NVIDIA kullanıcıyı bekletmez.
 const TOTAL_MS = 28_000;  // Netlify isteği 30 sn'de keser
 async function raceProviders(nvidiaKey, apiKey, kind, kindCfg, content) {
   const started = Date.now();
   const nvCtrl = new AbortController(), clCtrl = new AbortController();
-  const usable = (r, who) => r.status < 500 && (who === "nvidia" || r.status !== 429);  // NVIDIA kota hatasında (429) Claude'a geçilmez
+  const hasImage = content.some(b => b.type === "image");
+  // Yazıda NVIDIA kota hatasında (429) Claude'a geçilmez. Fotoğrafta Claude zaten çalışıyor: NVIDIA'nın hatası onu durdurmaz.
+  const usable = (r, who) => who === "nvidia" ? (hasImage ? r.status === 200 : r.status < 500) : r.status < 500 && r.status !== 429;
   let wake;
   const nvDone = callNvidia(nvidiaKey, kind, kindCfg, content, nvCtrl.signal).then(r => { if (!usable(r, "nvidia")) wake(); return r; });
   const hedge = new Promise(resolve => { wake = resolve; });
-  const timer = setTimeout(() => wake(), cfg.hedgeMs ?? 3000);
+  const timer = setTimeout(() => wake(), (hasImage ? cfg.hedgeImageMs : cfg.hedgeMs) ?? 3000);
   const clDone = hedge.then(() => clCtrl.signal.aborted ? null
     : callAnthropic(apiKey, kind, kindCfg, content, TOTAL_MS - (Date.now() - started), clCtrl.signal));
   try {
@@ -126,7 +128,9 @@ function tag([name, res], started) {
   return res;
 }
 
-async function callAnthropic(apiKey, kind, kindCfg, content, timeoutMs, signal) {
+// thinking: false → Claude cevaptan önce uzun düşünmez; yanıt çok daha çabuk gelir.
+async function callAnthropic(apiKey, kind, kindCfg, content, timeoutMs, signal, noThinking = cfg.thinking === false) {
+  const started = Date.now();
   const baseUrl = (env("ANTHROPIC_BASE_URL") || "https://api.anthropic.com").replace(/\/+$/, "");
   const limit = AbortSignal.timeout(Math.max(1000, timeoutMs));
 
@@ -143,6 +147,7 @@ async function callAnthropic(apiKey, kind, kindCfg, content, timeoutMs, signal) 
       body: JSON.stringify({
         model: cfg.model,
         max_tokens: kindCfg.max_tokens,
+        ...(noThinking ? { thinking: { type: "disabled" } } : {}),
         system: cfg.system,
         output_config: { effort: kindCfg.effort, format: { type: "json_schema", schema: kindCfg.schema } },
         messages: [{ role: "user", content }]
@@ -157,6 +162,8 @@ async function callAnthropic(apiKey, kind, kindCfg, content, timeoutMs, signal) 
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     console.error("AI hata yanıtı:", res.status, data?.error?.type, data?.error?.message);
+    // Hızlı kip kabul edilmezse bir kez normal kiple dene.
+    if (res.status === 400 && noThinking && !signal?.aborted) return callAnthropic(apiKey, kind, kindCfg, content, timeoutMs - (Date.now() - started), signal, false);
     if (res.status === 429) return json(429, { error: "Yapay zeka kullanım sınırına ulaşıldı. Biraz sonra tekrar deneyin." });
     if (res.status === 402 || res.status === 403) return json(503, { error: "Sitenin yapay zeka kredisi bitti veya erişim kapalı. Ayarlar'dan kendi anahtarınızı girebilirsiniz." });
     return json(502, { error: "Yapay zeka hizmeti hata verdi (" + res.status + "). Lütfen tekrar deneyin." });
