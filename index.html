@@ -1496,7 +1496,7 @@ function nutrientTagClass(status) {
    ANA SAYFA: BUGÜN KARTI (kalori, öğün, su) + ASİSTAN + BİLGİ YARIŞMASI
    ========================================================= */
 const WATER_KEY = "bidilim_water_v1";
-const APP_VERSION = "v29";  // sw.js içindeki CACHE sürümüyle aynı tutulur
+const APP_VERSION = "v30";  // sw.js içindeki CACHE sürümüyle aynı tutulur
 const PREFS_KEY = "bidilim_prefs_v1";
 const FONT_KEY = "bidilim_font_v1";
 function loadPrefs() {
@@ -2270,6 +2270,18 @@ function renderFoodResult(r) {
   return html;
 }
 
+// Toplamı yapay zeka değil uygulama hesaplar; böylece toplam her zaman satırların toplamına eşit olur.
+// Bir satırda değer eksikse o besin için yapay zekanın toplamı kalır.
+function withSummedTotals(r, listKey) {
+  const list = r && r[listKey];
+  if (!Array.isArray(list) || !list.length) return r;
+  const totals = { ...(r.totals || {}) };
+  for (const k of NUTR_KEYS) {
+    if (list.every(x => x && typeof x[k] === "number" && isFinite(x[k]))) totals[k] = Math.round(list.reduce((s, x) => s + x[k], 0) * 100) / 100;
+  }
+  return { ...r, totals };
+}
+
 // Kısa yanıt istenir: kalabalık sofralarda uzun liste sunucunun 28 sn sınırını aşıyordu.
 const FOOD_HINT = "\nBu yemeğin besin analizini yap. Yemek Türkiye'den olabilir: üstü yoğurt ve sosla kaplı tabakta altta mantı parçaları, yarılmış patlıcanda kıymalı iç (karnıyarık) olup olmadığına bak; emin değilsen güveni düşük ver."
   + " Hızlı ve kısa yanıtla: en fazla 6 kalem yaz, benzer küçük yiyecekleri tek kalemde topla; özet en fazla 2 cümle, her listede en fazla 2 kısa madde.";
@@ -2277,12 +2289,12 @@ async function analyzeFoodImage(img, note) {
   const text = profileText()
     + (note ? "\nKullanıcının ek bilgisi: " + note : "")
     + FOOD_HINT;
-  return callClaude("food", {
+  return withSummedTotals(await callClaude("food", {
     system: SYSTEM_PROMPT,
     content: [imageBlock(img.base64), { type: "text", text }],
     schema: FOOD_SCHEMA,
     effort: "high"
-  });
+  }), "items");
 }
 
 async function runPhotoAnalysis() {
@@ -2649,7 +2661,10 @@ function trTests() {
   const db = [mk("1", "Çikolatalı Gofret", "Ülker", 40, "şeker, süt tozu"), mk("2", "Yarım Yağlı Süt", "Pınar", 4.7, "süt"), mk("3", "Burçak", "Eti", null, "")];
   const ids = q => searchTrProducts(db, q).hits.map(h => h[0]).join(), p = trToProduct(db[0].row);
   const un = t => { const a = analyzeProduct({ name: "x", ingredients: t, sugar: 1, salt: 0, satFat: 0 }, { gluten: true }); return a.overall + (/✓ Glüten/.test(renderAnalysis(a, true)) ? "+yeşil" : ""); };
+  const sum = l => withSummedTotals({ totals: { calories_kcal: 1590, protein_g: 9 }, items: l }, "items").totals;
   return [
+    ["Toplam: kalemlerden hesaplanır", [sum([{ calories_kcal: 1000, protein_g: 0.1 }, { calories_kcal: 390, protein_g: 0.2 }])].map(t => t.calories_kcal + "|" + t.protein_g).join(), "1390|0.3"],
+    ["Toplam: eksik değerde ve boş listede yapay zekanınki kalır", [sum([{ calories_kcal: 100 }]).protein_g, sum([]).calories_kcal].join(), "9,1590"],
     ["Alerjen: liste yoksa ya da yabancı dildeyse 'bilinmiyor'", [un(""), un("Wheat flour, sugar, salt"), un("Alerjen bilgisi: süt."), un("Süt, şeker, tuz"), un("Buğday unu")].join(), "unknown,unknown,unknown,ok+yeşil,risk"],
     ["Türk ürünleri: Türkçe harf ve sıra fark etmez", [ids("ulker cikolata"), ids("GOFRET ÜLKER"), ids("pinar sut"), ids("PINAR SÜT")].join("|"), "1|1|2|2"],
     ["Türk ürünleri: kelime ortası ve kısa arama eşleşmez", ids("ofret") + ids("a") + ids("  "), ""],
@@ -3114,7 +3129,7 @@ async function analyzeLiveFrame(frame) {
     + "kullanıcıyla yüz yüze konuşur gibi 1-2 kısa Türkçe cümle yaz: ne gördüğünü ve önemli bir besin bilgisini söyle. "
     + "health_notes ve suggestions listelerini boş bırak."
     + (live.lastSpeech ? " Önceki yorumun: \"" + live.lastSpeech + "\". Görüntü aynıysa farklı ve yeni bir bilgi söyle (ör. protein, lif veya profil uyarısı)." : "");
-  const r = await callClaude("food", { system: SYSTEM_PROMPT, content: [imageBlock(frame.base64), { type: "text", text }], schema: FOOD_SCHEMA, effort: "low" });
+  const r = withSummedTotals(await callClaude("food", { system: SYSTEM_PROMPT, content: [imageBlock(frame.base64), { type: "text", text }], schema: FOOD_SCHEMA, effort: "low" }), "items");
   return { is_food: r.is_food, items: r.items || [], totals: r.totals || {}, speech: String(r.message || r.summary || "").trim() || (r.is_food ? r.dish_name : "Görüntüde yiyecek göremiyorum.") };
 }
 
@@ -3463,12 +3478,12 @@ async function generateMenu(p) {
     + "\nBu hedeflere uyan, Türkiye'de kolay bulunan, ekonomik ve öğrencinin hazırlayabileceği 1 günlük örnek menü oluştur. "
     + "Her besini ölçüsüyle yaz. Öğün değerleri gerçekçi olsun ve toplamlar hedeflerin ±%5'i içinde kalsın. "
     + "Profildeki alerjen ve sağlık durumlarına kesinlikle uy. 2-4 kısa pratik ipucu ekle.";
-  return callClaude("menu", {
+  return withSummedTotals(await callClaude("menu", {
     system: SYSTEM_PROMPT,
     content: [{ type: "text", text }],
     schema: MENU_SCHEMA,
     effort: "medium"
-  });
+  }), "meals");
 }
 
 function renderMenu(menu, p) {
