@@ -1496,7 +1496,7 @@ function nutrientTagClass(status) {
    ANA SAYFA: BUGÜN KARTI (kalori, öğün, su) + ASİSTAN + BİLGİ YARIŞMASI
    ========================================================= */
 const WATER_KEY = "bidilim_water_v1";
-const APP_VERSION = "v30";  // sw.js içindeki CACHE sürümüyle aynı tutulur
+const APP_VERSION = "v31";  // sw.js içindeki CACHE sürümüyle aynı tutulur
 const PREFS_KEY = "bidilim_prefs_v1";
 const FONT_KEY = "bidilim_font_v1";
 function loadPrefs() {
@@ -2272,14 +2272,18 @@ function renderFoodResult(r) {
 
 // Toplamı yapay zeka değil uygulama hesaplar; böylece toplam her zaman satırların toplamına eşit olur.
 // Bir satırda değer eksikse o besin için yapay zekanın toplamı kalır.
-function withSummedTotals(r, listKey) {
-  const list = r && r[listKey];
-  if (!Array.isArray(list) || !list.length) return r;
+// Yapay zeka bazen listeye "Günlük toplam" satırı da ekler; bu satır atılmazsa değerler iki kez sayılır.
+// max: istenen öğün sayısı biliniyorsa fazladan satırlar da atılır.
+function withSummedTotals(r, listKey, max) {
+  const all = r && r[listKey];
+  if (!Array.isArray(all) || !all.length) return r;
+  const list = all.filter(x => !(x && /\b(toplam|toplami|total)\b/.test(foldTr(x.name)))).slice(0, max || undefined);
+  if (!list.length) return r;
   const totals = { ...(r.totals || {}) };
   for (const k of NUTR_KEYS) {
     if (list.every(x => x && typeof x[k] === "number" && isFinite(x[k]))) totals[k] = Math.round(list.reduce((s, x) => s + x[k], 0) * 100) / 100;
   }
-  return { ...r, totals };
+  return { ...r, [listKey]: list, totals };
 }
 
 // Kısa yanıt istenir: kalabalık sofralarda uzun liste sunucunun 28 sn sınırını aşıyordu.
@@ -2664,6 +2668,9 @@ function trTests() {
   const sum = l => withSummedTotals({ totals: { calories_kcal: 1590, protein_g: 9 }, items: l }, "items").totals;
   return [
     ["Toplam: kalemlerden hesaplanır", [sum([{ calories_kcal: 1000, protein_g: 0.1 }, { calories_kcal: 390, protein_g: 0.2 }])].map(t => t.calories_kcal + "|" + t.protein_g).join(), "1390|0.3"],
+    ["Toplam: yapay zekanın eklediği toplam satırı sayılmaz", ["Günlük toplam", "TOPLAM", "Öğün Toplamı:"].map(n => { const r = withSummedTotals({ items: [{ name: "Kahvaltı", calories_kcal: 500 }, { name: "Öğle", calories_kcal: 700 }, { name: n, calories_kcal: 1200 }] }, "items"); return r.totals.calories_kcal + "/" + r.items.length; }).join(), "1200/2,1200/2,1200/2"],
+    ["Menü: boş yanıt anlaşılır", [{ meals: [{ name: "", foods: [], calories_kcal: 0 }] }, {}, { meals: [{ name: "Öğle", foods: [{ name: "Çorba", amount: "1 kase" }], calories_kcal: 300 }] }].map(menuIsEmpty).join(), "true,true,false"],
+    ["Toplam: istenenden fazla öğün atılır", (r => r.totals.calories_kcal + "/" + r.meals.length)(withSummedTotals({ meals: [{ name: "Kahvaltı", calories_kcal: 500 }, { name: "Öğle", calories_kcal: 700 }, { name: "Gün", calories_kcal: 1200 }] }, "meals", 2)), "1200/2"],
     ["Toplam: eksik değerde ve boş listede yapay zekanınki kalır", [sum([{ calories_kcal: 100 }]).protein_g, sum([]).calories_kcal].join(), "9,1590"],
     ["Alerjen: liste yoksa ya da yabancı dildeyse 'bilinmiyor'", [un(""), un("Wheat flour, sugar, salt"), un("Alerjen bilgisi: süt."), un("Süt, şeker, tuz"), un("Buğday unu")].join(), "unknown,unknown,unknown,ok+yeşil,risk"],
     ["Türk ürünleri: Türkçe harf ve sıra fark etmez", [ids("ulker cikolata"), ids("GOFRET ÜLKER"), ids("pinar sut"), ids("PINAR SÜT")].join("|"), "1|1|2|2"],
@@ -3478,13 +3485,19 @@ async function generateMenu(p) {
     + "\nBu hedeflere uyan, Türkiye'de kolay bulunan, ekonomik ve öğrencinin hazırlayabileceği 1 günlük örnek menü oluştur. "
     + "Her besini ölçüsüyle yaz. Öğün değerleri gerçekçi olsun ve toplamlar hedeflerin ±%5'i içinde kalsın. "
     + "Profildeki alerjen ve sağlık durumlarına kesinlikle uy. 2-4 kısa pratik ipucu ekle.";
-  return withSummedTotals(await callClaude("menu", {
+  const ask = async () => withSummedTotals(await callClaude("menu", {
     system: SYSTEM_PROMPT,
     content: [{ type: "text", text }],
     schema: MENU_SCHEMA,
     effort: "medium"
-  }), "meals");
+  }), "meals", p.meals.length);
+  // Yapay zeka nadiren boş menü döndürüyor: bir kez daha denenir, yine boşsa hata gösterilir.
+  let menu = await ask();
+  if (menuIsEmpty(menu)) menu = await ask();
+  if (menuIsEmpty(menu)) throw new Error("Menü boş geldi. Lütfen tekrar dene.");
+  return menu;
 }
+function menuIsEmpty(m) { return !((m && m.meals) || []).some(x => x && x.calories_kcal > 0 && (x.foods || []).length); }
 
 function renderMenu(menu, p) {
   if (!menu) return "";
