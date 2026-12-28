@@ -1510,7 +1510,7 @@ function nutrientTagClass(status) {
    ANA SAYFA: BUGÜN KARTI (kalori, öğün, su) + ASİSTAN + BİLGİ YARIŞMASI
    ========================================================= */
 const WATER_KEY = "bidilim_water_v1";
-const APP_VERSION = "v32";  // sw.js içindeki CACHE sürümüyle aynı tutulur
+const APP_VERSION = "v33";  // sw.js içindeki CACHE sürümüyle aynı tutulur
 const PREFS_KEY = "bidilim_prefs_v1";
 const FONT_KEY = "bidilim_font_v1";
 function loadPrefs() {
@@ -2301,18 +2301,38 @@ function withSummedTotals(r, listKey, max) {
 }
 
 // Kısa yanıt istenir: kalabalık sofralarda uzun liste sunucunun 28 sn sınırını aşıyordu.
-const FOOD_HINT = "\nBu yemeğin besin analizini yap. Yalnızca fotoğrafta gerçekten görünen yiyecekleri yaz; görmediğin bir yemeği asla ekleme. Yemek Türk mutfağından olabilir: üstü yoğurt ve sosla kaplı hamur parçaları mantı, ortası yarılmış patlıcan karnıyarık olabilir. Bunlar yalnızca örnektir, ikisi de fotoğrafta olmayabilir. Emin değilsen güveni düşük ver."
+const FOOD_HINT = "\nBu yemeğin besin analizini yap. Yalnızca fotoğrafta gerçekten görünen yiyecekleri yaz; görmediğin bir yemeği asla ekleme. Yemek Türk mutfağından olabilir: üstü yoğurt ve sosla kaplı hamur parçaları mantı, ortası yarılmış patlıcan karnıyarık olabilir. Bunlar yalnızca örnektir, ikisi de fotoğrafta olmayabilir. Emin değilsen güveni düşük ver. Ana yemeği (hamur, et, sebze, pilav gibi) mutlaka kendi kalemiyle yaz; yalnızca sosu ve baharatı yazma."
   + " Hızlı ve kısa yanıtla: en fazla 6 kalem yaz, benzer küçük yiyecekleri tek kalemde topla; özet en fazla 2 cümle, her listede en fazla 2 kısa madde.";
 async function analyzeFoodImage(img, note) {
   const text = profileText()
     + (note ? "\nKullanıcının ek bilgisi: " + note : "")
     + FOOD_HINT;
-  return withSummedTotals(await callClaude("food", {
+  const ask = async extra => withSummedTotals(await callClaude("food", {
     system: SYSTEM_PROMPT,
-    content: [imageBlock(img.base64), { type: "text", text }],
+    content: [imageBlock(img.base64), { type: "text", text: text + extra }],
     schema: FOOD_SCHEMA,
     effort: "high"
   }), "items");
+  const first = await ask("");
+  if (!mainDishMissing(first)) return first;
+  // Yapay zeka bazen yalnızca sosu yazıp ana yemeği atlıyor: bir kez daha sorulur, yine eksikse kullanıcı uyarılır.
+  let again = null;
+  try { again = await ask(" Önceki yanıtta yalnızca sos ve baharat vardı; fotoğrafta görünen ana yemeği de kalem olarak yaz."); } catch (e) { console.warn("İkinci analiz alınamadı:", e); }
+  if (again && again.is_food && (again.items || []).length && !mainDishMissing(again)) return again;
+  return { ...first, confidence: "düşük", summary: "Dikkat: Ana yemek hesaba katılamadı, gerçek değerler daha yüksek olabilir. Fotoğrafı yeniden çekmeyi dene. " + (first.summary || "") };
+}
+
+// Kalemlerin hepsi sos, yağ ya da baharatsa ve yemeğin adı bunlardan ibaret değilse ana yemek atlanmıştır.
+const SIDE_WORDS = new Set(("sos sosu soslar soslari yogurt yogurdu yogurtlu suzme sarimsak sarimsakli tereyagi tereyagli yag yagi yagli zeytinyagi zeytinyagli "
+  + "domates domatesli salca salcasi salcali biber biberi biberli pul kirmizi karabiber nane naneli kuru taze dereotu maydanoz kekik sumak baharat baharati baharatlar baharatli "
+  + "tuz limon nar eksisi ketcap mayonez hardal ve ile veya uzeri uzerine uzerinde").split(" "));
+function mainDishMissing(r) {
+  const words = s => foldTr(String(s || "").replace(/\([^)]*\)/g, " ")).split(/[^a-z0-9]+/).filter(Boolean);
+  const items = (r && r.is_food && r.items) || [];
+  if (!items.length || !items.every(x => x && words(x.name).length && words(x.name).every(w => SIDE_WORDS.has(w)))) return false;
+  if (!items.some(x => /\b(sos|sosu|soslari|baharat\w*|pul biber)\b/.test(words(x.name).join(" ")))) return false;
+  const dish = words(r.dish_name);
+  return dish.some(w => !SIDE_WORDS.has(w)) && !/\b(salata|corba|cacik|haydari|ezme|meze)/.test(dish.join(" "));
 }
 
 async function runPhotoAnalysis() {
@@ -2686,6 +2706,15 @@ function trTests() {
     ["Alerjen: kakao yağı, Hindistan cevizi sütü ve karabuğday (yabancı dilde) uyarı vermez", ["Cocoa butter, sugar", "Coconut milk, water", "Buchweizenmehl", "Gluten free, sugar"].map(t => hits(t)).join("|"), "|||"],
     ["Alerjen: maltitol ve maltodekstrin glüten sayılmaz, malt sayılır", ["Tatlandırıcı (maltitol), şeker", "MALTİTOL, tuz", "maltodekstrin, tuz", "arpa maltı", "malt özü", "MALT"].map(t => hits(t)).join("|"), "|||glüten|glüten|glüten"],
     ["Alerjen: yabancı liste Türkçe sayılmaz, çok dilli liste sayılır", ["sugar, salt, oil, su", "Zucker, Salz, Kakao ş", "Buğday unu, şeker, tuz / Wheat flour, sugar", "Şeker, su, limon"].map(hasTurkishIngredients).join(), "false,false,true,true"],
+    ["Yemek: yalnızca sos yazılırsa ana yemek eksik sayılır", [
+      ["Yoğurtlu hamur parçaları (mantı benzeri), üzeri tereyağı ve pul biber", ["Yoğurt sosu (süzme yoğurt ve tereyağı)", "Dereotu, pul biber ve baharat"]],
+      ["Yoğurtlu mantı", ["Mantı (hamur ve kıyma)", "Yoğurt, sarımsak ve tereyağı sosu"]],
+      ["Patlıcan kebabı", ["Patlıcan ve domates sosu (soğan dahil)"]],
+      ["Domates salatası", ["Domates", "Zeytinyağlı limon sosu"]],
+      ["Domates sosu", ["Domates sosu"]],
+      ["Soslu makarna", ["Soslu makarna"]],
+      ["Yoğurt", ["Yoğurt"]]
+    ].map(([d, l]) => mainDishMissing({ is_food: true, dish_name: d, items: l.map(name => ({ name })) }) ? 1 : 0).join("") + (mainDishMissing({ is_food: false, items: [] }) || mainDishMissing(null) ? 1 : 0), "10000000"],
     ["Toplam: kalemlerden hesaplanır", [sum([{ calories_kcal: 1000, protein_g: 0.1 }, { calories_kcal: 390, protein_g: 0.2 }])].map(t => t.calories_kcal + "|" + t.protein_g).join(), "1390|0.3"],
     ["Toplam: yapay zekanın eklediği toplam satırı sayılmaz", ["Günlük toplam", "TOPLAM", "Öğün Toplamı:"].map(n => { const r = withSummedTotals({ items: [{ name: "Kahvaltı", calories_kcal: 500 }, { name: "Öğle", calories_kcal: 700 }, { name: n, calories_kcal: 1200 }] }, "items"); return r.totals.calories_kcal + "/" + r.items.length; }).join(), "1200/2,1200/2,1200/2"],
     ["Menü: boş yanıt anlaşılır", [{ meals: [{ name: "", foods: [], calories_kcal: 0 }] }, {}, { meals: [{ name: "Öğle", foods: [{ name: "Çorba", amount: "1 kase" }], calories_kcal: 300 }] }].map(menuIsEmpty).join(), "true,true,false"],
@@ -3156,7 +3185,8 @@ async function analyzeLiveFrame(frame) {
     + "health_notes ve suggestions listelerini boş bırak."
     + (live.lastSpeech ? " Önceki yorumun: \"" + live.lastSpeech + "\". Görüntü aynıysa farklı ve yeni bir bilgi söyle (ör. protein, lif veya profil uyarısı)." : "");
   const r = withSummedTotals(await callClaude("food", { system: SYSTEM_PROMPT, content: [imageBlock(frame.base64), { type: "text", text }], schema: FOOD_SCHEMA, effort: "low" }), "items");
-  return { is_food: r.is_food, items: r.items || [], totals: r.totals || {}, speech: String(r.message || r.summary || "").trim() || (r.is_food ? r.dish_name : "Görüntüde yiyecek göremiyorum.") };
+  const speech = String(r.message || r.summary || "").trim() || (r.is_food ? r.dish_name : "Görüntüde yiyecek göremiyorum.");
+  return { is_food: r.is_food, items: r.items || [], totals: r.totals || {}, speech: speech + (mainDishMissing(r) ? " Ana yemeği hesaba katamadım, gerçek değer daha yüksek olabilir." : "") };
 }
 
 async function liveTick() {
