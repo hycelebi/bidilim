@@ -1284,12 +1284,16 @@ const ALLERGEN_RULES = {
   milk: {
     label: "Süt/Laktoz",
     keywords: ["süt", "kazein", "kazeinat", "peynir altı suyu", "peyniraltı suyu", "laktoz",
-               "krema", "tereyağ", "yoğurt", "peynir", "laktalbümin", "laktoglobulin", "whey"]
+               "krema", "tereyağ", "yoğurt", "peynir", "laktalbümin", "laktoglobulin", "whey"],
+    not: /\b(?:(?:cocoa|cacao|peanut|nut|shea|almond|hazelnut|apple) butter|beurre de (?:cacao|karite|cacahuetes?)|(?:coconut|almond|soya?|oat|rice|cashew) milk|lait de (?:coco|soja|amandes?|riz)|leche de (?:coco|soja|almendras?)|cream of tartar|(?:milk|dairy|lactose) free|la(?:c|k)tosefrei|sans (?:lait|lactose)|sin lactosa|milchsaure\w*|melkzuur\w*)\b/g,
+    foreign: /\b(?:milk\w*|\w*milch\w*|\w*molke\w*|sahne\w*|lait|laitier\w*|leche|latte|melk\w*|mjolk\w*|mleko|cheese\w*|fromage|queso|yoghurt\w*|joghurt\w*|cream|butter|butterfat|beurre|lactose|laktose|lactoserum|casein\w*|kasein\w*)\b/g
   },
   gluten: {
     label: "Glüten",
     keywords: ["buğday", "arpa", "çavdar", "yulaf", "malt", "nişasta", "irmik",
-               "bulgur", "kepek", "gluten", "glüten", "spelt", "kamut"]
+               "bulgur", "kepek", "gluten", "glüten", "spelt", "kamut"],
+    not: /\b(?:buchweizen\w*|gluten ?free|glutenfrei\w*|sans gluten|sin gluten)\b/g,
+    foreign: /\b(?:wheat\w*|\w*weizen\w*|barley|gerste\w*|rye|roggen\w*|oats?|oatmeal|hafer\w*|dinkel\w*|semolina|ble|orge|seigle|avoine|trigo|cebada|centeno|avena|frumento|orzo|segale|tarwe\w*|vetemjol)\b/g
   }
 };
 
@@ -1331,14 +1335,23 @@ function findKeyword(normText, keyword) {
   const re = new RegExp("(^|[^" + LETTERS + "])(" + escapeRegex(kw) + ")([" + LETTERS + "]*)", "g");
   let m;
   while ((m = re.exec(normText)) !== null) {
-    if (!/^(sız|siz|suz|süz)/.test(m[3])) return true;
+    if (/^(sız|siz|suz|süz)/.test(m[3])) continue;
+    if (kw === "malt" && /^(o|[iı]t)/.test(m[3])) continue;   // maltitol, maltodekstrin, maltoz arpa maltı değildir
+    if ((kw === "gluten" || kw === "glüten") && /^(\s|-)?(free|frei)/.test(m[3] + normText.slice(re.lastIndex))) continue;
+    return true;
   }
   return false;
 }
 
-// Alerjen kelimeleri Türkçe aranır. Liste yoksa ya da Türkçe değilse "bulunamadı" demek yanlış güven verir.
+const FOREIGN_WORDS = new Set("sugar water milk wheat flour salt oil and zucker wasser mehl salz milch und sucre eau farine lait sel huile azucar harina leche agua aceite zucchero latte farina acqua suiker melk zout socker mjolk cukier mleko".split(" "));
+const TURKISH_WORD_RE = /^(seker\w*|tuz\w*|sut\w*|su|un|unu|yag|yagi|bugday\w*|pirinc\w*|findik\w*|fistik\w*|yumurta\w*|misir\w*|domates\w*|biber\w*|kakao\w*|maya\w*|icer\w*|bitkisel|duzenleyici\w*|verici\w*|renklendirici\w*|tatlandirici\w*|kabartici\w*|surubu|tozu|ve)$/;
+// Alerjen kelimeleri Türkçe aranır; yabancı dildeki yaygın karşılıkları da ayrıca taranır. Liste yoksa ya da Türkçe değilse "bulunamadı" demek yanlış güven verir.
 function hasTurkishIngredients(text) {
   const list = String(text || "").split("\n").filter(l => !/^(Alerjen bilgisi|Eser miktarda içerebilir|Katkı maddeleri):/.test(l)).join(" ");
+  // Çok dilli paketlerde yabancı kelimeler Türkçe kelimelerden çoksa liste Türkçe sayılmaz.
+  const words = foldTr(list).split(" ");
+  const foreign = words.filter(w => FOREIGN_WORDS.has(w)).length;
+  if (foreign && foreign >= words.filter(w => TURKISH_WORD_RE.test(w)).length) return false;
   return /[ışğİŞĞ]/.test(list) || /(^|[^a-z0-9])(seker|tuz|sut|sutu|su|un|unu|yag|yagi|pirinc|findik|fistik|yumurta|bugday|misir|domates|biber|kakao|maya|nane|limon)(?![a-z0-9])/.test(foldTr(list));
 }
 function scanAllergens(ingredients, profile) {
@@ -1349,6 +1362,7 @@ function scanAllergens(ingredients, profile) {
     if (!profile[key]) continue;
     const rule = ALLERGEN_RULES[key];
     const found = rule.keywords.filter(kw => findKeyword(norm, kw));
+    if (!found.length) found.push(...new Set(foldTr(ingredients).replace(rule.not, " ").match(rule.foreign) || []));
     results.push({ key, label: rule.label, found, unknown: !found.length && !readable });
   }
   return results;
@@ -1496,7 +1510,7 @@ function nutrientTagClass(status) {
    ANA SAYFA: BUGÜN KARTI (kalori, öğün, su) + ASİSTAN + BİLGİ YARIŞMASI
    ========================================================= */
 const WATER_KEY = "bidilim_water_v1";
-const APP_VERSION = "v31";  // sw.js içindeki CACHE sürümüyle aynı tutulur
+const APP_VERSION = "v32";  // sw.js içindeki CACHE sürümüyle aynı tutulur
 const PREFS_KEY = "bidilim_prefs_v1";
 const FONT_KEY = "bidilim_font_v1";
 function loadPrefs() {
@@ -2287,7 +2301,7 @@ function withSummedTotals(r, listKey, max) {
 }
 
 // Kısa yanıt istenir: kalabalık sofralarda uzun liste sunucunun 28 sn sınırını aşıyordu.
-const FOOD_HINT = "\nBu yemeğin besin analizini yap. Yemek Türkiye'den olabilir: üstü yoğurt ve sosla kaplı tabakta altta mantı parçaları, yarılmış patlıcanda kıymalı iç (karnıyarık) olup olmadığına bak; emin değilsen güveni düşük ver."
+const FOOD_HINT = "\nBu yemeğin besin analizini yap. Yalnızca fotoğrafta gerçekten görünen yiyecekleri yaz; görmediğin bir yemeği asla ekleme. Yemek Türk mutfağından olabilir: üstü yoğurt ve sosla kaplı hamur parçaları mantı, ortası yarılmış patlıcan karnıyarık olabilir. Bunlar yalnızca örnektir, ikisi de fotoğrafta olmayabilir. Emin değilsen güveni düşük ver."
   + " Hızlı ve kısa yanıtla: en fazla 6 kalem yaz, benzer küçük yiyecekleri tek kalemde topla; özet en fazla 2 cümle, her listede en fazla 2 kısa madde.";
 async function analyzeFoodImage(img, note) {
   const text = profileText()
@@ -2665,14 +2679,19 @@ function trTests() {
   const db = [mk("1", "Çikolatalı Gofret", "Ülker", 40, "şeker, süt tozu"), mk("2", "Yarım Yağlı Süt", "Pınar", 4.7, "süt"), mk("3", "Burçak", "Eti", null, "")];
   const ids = q => searchTrProducts(db, q).hits.map(h => h[0]).join(), p = trToProduct(db[0].row);
   const un = t => { const a = analyzeProduct({ name: "x", ingredients: t, sugar: 1, salt: 0, satFat: 0 }, { gluten: true }); return a.overall + (/✓ Glüten/.test(renderAnalysis(a, true)) ? "+yeşil" : ""); };
+  const hits = t => scanAllergens(t, { milk: true, gluten: true }).filter(r => r.found.length).map(r => r.key === "milk" ? "süt" : "glüten").join("+");
   const sum = l => withSummedTotals({ totals: { calories_kcal: 1590, protein_g: 9 }, items: l }, "items").totals;
   return [
+    ["Alerjen: yabancı dildeki süt ve buğday bulunur", ["Sugar, whole MILK powder, salt", "Zucker, Magermilchpulver", "sucre, lait écrémé, farine de blé", "Wheat flour, salt"].map(t => hits(t)).join(), "süt,süt,süt+glüten,glüten"],
+    ["Alerjen: kakao yağı, Hindistan cevizi sütü ve karabuğday (yabancı dilde) uyarı vermez", ["Cocoa butter, sugar", "Coconut milk, water", "Buchweizenmehl", "Gluten free, sugar"].map(t => hits(t)).join("|"), "|||"],
+    ["Alerjen: maltitol ve maltodekstrin glüten sayılmaz, malt sayılır", ["Tatlandırıcı (maltitol), şeker", "MALTİTOL, tuz", "maltodekstrin, tuz", "arpa maltı", "malt özü", "MALT"].map(t => hits(t)).join("|"), "|||glüten|glüten|glüten"],
+    ["Alerjen: yabancı liste Türkçe sayılmaz, çok dilli liste sayılır", ["sugar, salt, oil, su", "Zucker, Salz, Kakao ş", "Buğday unu, şeker, tuz / Wheat flour, sugar", "Şeker, su, limon"].map(hasTurkishIngredients).join(), "false,false,true,true"],
     ["Toplam: kalemlerden hesaplanır", [sum([{ calories_kcal: 1000, protein_g: 0.1 }, { calories_kcal: 390, protein_g: 0.2 }])].map(t => t.calories_kcal + "|" + t.protein_g).join(), "1390|0.3"],
     ["Toplam: yapay zekanın eklediği toplam satırı sayılmaz", ["Günlük toplam", "TOPLAM", "Öğün Toplamı:"].map(n => { const r = withSummedTotals({ items: [{ name: "Kahvaltı", calories_kcal: 500 }, { name: "Öğle", calories_kcal: 700 }, { name: n, calories_kcal: 1200 }] }, "items"); return r.totals.calories_kcal + "/" + r.items.length; }).join(), "1200/2,1200/2,1200/2"],
     ["Menü: boş yanıt anlaşılır", [{ meals: [{ name: "", foods: [], calories_kcal: 0 }] }, {}, { meals: [{ name: "Öğle", foods: [{ name: "Çorba", amount: "1 kase" }], calories_kcal: 300 }] }].map(menuIsEmpty).join(), "true,true,false"],
     ["Toplam: istenenden fazla öğün atılır", (r => r.totals.calories_kcal + "/" + r.meals.length)(withSummedTotals({ meals: [{ name: "Kahvaltı", calories_kcal: 500 }, { name: "Öğle", calories_kcal: 700 }, { name: "Gün", calories_kcal: 1200 }] }, "meals", 2)), "1200/2"],
     ["Toplam: eksik değerde ve boş listede yapay zekanınki kalır", [sum([{ calories_kcal: 100 }]).protein_g, sum([]).calories_kcal].join(), "9,1590"],
-    ["Alerjen: liste yoksa ya da yabancı dildeyse 'bilinmiyor'", [un(""), un("Wheat flour, sugar, salt"), un("Alerjen bilgisi: süt."), un("Süt, şeker, tuz"), un("Buğday unu")].join(), "unknown,unknown,unknown,ok+yeşil,risk"],
+    ["Alerjen: liste yoksa ya da yabancı dildeyse 'bilinmiyor'", [un(""), un("Sugar, water, salt"), un("Alerjen bilgisi: süt."), un("Süt, şeker, tuz"), un("Buğday unu")].join(), "unknown,unknown,unknown,ok+yeşil,risk"],
     ["Türk ürünleri: Türkçe harf ve sıra fark etmez", [ids("ulker cikolata"), ids("GOFRET ÜLKER"), ids("pinar sut"), ids("PINAR SÜT")].join("|"), "1|1|2|2"],
     ["Türk ürünleri: kelime ortası ve kısa arama eşleşmez", ids("ofret") + ids("a") + ids("  "), ""],
     ["Türk ürünleri: kayıt analiz biçimine çevrilir", p.allergens.join() + "|" + p.traces.join() + "|" + productFormValues(p).sugar + "|" + analyzeProduct({ name: "x", ingredients: productFormValues(p).ingredients, sugar: 40, salt: 0, satFat: 0 }, { gluten: true }).overall, "süt,glüten|sert kabuklu yemiş|40|risk"]
